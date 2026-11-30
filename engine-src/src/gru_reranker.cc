@@ -90,16 +90,9 @@ public:
             std::lock_guard<std::mutex> lock(cache_mutex_);
             const auto found = cache_index_.find(key);
             if (found != cache_index_.end()) {
-#ifdef SIME_GRU_CACHE_STATS
-                ++stats_.hits;
-#endif
                 cache_entries_.splice(cache_entries_.begin(), cache_entries_, found->second);
                 return found->second->score;
             }
-#ifdef SIME_GRU_CACHE_STATS
-            ++stats_.misses;
-            ++stats_.inference_runs;
-#endif
         }
 
         ncnn::Mat embedded(static_cast<int>(dimension_),
@@ -117,21 +110,9 @@ public:
         }
 
         auto extractor = (t9 ? t9_ : pinyin_).create_extractor();
-        if (extractor.input("in0", embedded) != 0) {
-#ifdef SIME_GRU_CACHE_STATS
-            std::lock_guard<std::mutex> lock(cache_mutex_);
-            ++stats_.inference_failures;
-#endif
-            return 0.0;
-        }
+        if (extractor.input("in0", embedded) != 0) return 0.0;
         ncnn::Mat output;
-        if (extractor.extract("out0", output) != 0 || output.empty()) {
-#ifdef SIME_GRU_CACHE_STATS
-            std::lock_guard<std::mutex> lock(cache_mutex_);
-            ++stats_.inference_failures;
-#endif
-            return 0.0;
-        }
+        if (extractor.extract("out0", output) != 0 || output.empty()) return 0.0;
         const float_t score = output[0];
 
         {
@@ -139,9 +120,6 @@ public:
             // Another decoder thread may have populated this key while inference ran.
             const auto existing = cache_index_.find(key);
             if (existing != cache_index_.end()) {
-#ifdef SIME_GRU_CACHE_STATS
-                ++stats_.duplicate_computations;
-#endif
                 cache_entries_.splice(cache_entries_.begin(), cache_entries_, existing->second);
                 return existing->second->score;
             }
@@ -150,9 +128,6 @@ public:
             if (cache_entries_.size() > kMaxCachedScores) {
                 cache_index_.erase(cache_entries_.back().key);
                 cache_entries_.pop_back();
-#ifdef SIME_GRU_CACHE_STATS
-                ++stats_.evictions;
-#endif
             }
         }
         return score;
@@ -164,9 +139,6 @@ public:
             std::lock_guard<std::mutex> lock(cache_mutex_);
             cache_index_.clear();
             cache_entries_.clear();
-#ifdef SIME_GRU_CACHE_STATS
-            stats_ = {};
-#endif
         }
         rows_ = 0;
         dimension_ = 0;
@@ -201,25 +173,11 @@ public:
         float_t score = 0.0;
     };
 
-    static constexpr std::size_t kMaxCachedScores = 1024;
+    static constexpr std::size_t kMaxCachedScores = 2048;
     mutable std::mutex cache_mutex_;
     mutable std::list<CacheEntry> cache_entries_;
     mutable std::unordered_map<CacheKey, std::list<CacheEntry>::iterator, CacheKeyHash>
         cache_index_;
-#ifdef SIME_GRU_CACHE_STATS
-    mutable GruReranker::CacheStats stats_;
-#endif
-
-    GruReranker::CacheStats GetCacheStats() const {
-        GruReranker::CacheStats result;
-#ifdef SIME_GRU_CACHE_STATS
-        std::lock_guard<std::mutex> lock(cache_mutex_);
-        result = stats_;
-        result.available = true;
-        result.entries = cache_entries_.size();
-#endif
-        return result;
-    }
 
     ncnn::Net pinyin_;
     ncnn::Net t9_;
@@ -231,7 +189,6 @@ public:
 #else
     bool Load(const std::filesystem::path&) { return false; }
     float_t Score(const std::vector<TokenID>&, bool) const { return 0.0; }
-    GruReranker::CacheStats GetCacheStats() const { return {}; }
 #endif
 };
 
@@ -252,10 +209,6 @@ bool GruReranker::Ready() const {
 
 float_t GruReranker::Score(const std::vector<TokenID>& tokens, bool t9) const {
     return impl_->Score(tokens, t9);
-}
-
-GruReranker::CacheStats GruReranker::GetCacheStats() const {
-    return impl_->GetCacheStats();
 }
 
 } // namespace sime
