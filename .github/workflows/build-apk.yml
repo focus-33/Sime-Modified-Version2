@@ -87,9 +87,9 @@ jobs:
         working-directory: SimeApp/Android
         env:
           SIME_ENGINE_ROOT: ${{ github.workspace }}/Sime
+          SIME_RELEASE_KEYSTORE_BASE64: ${{ secrets.SIME_RELEASE_KEYSTORE_BASE64 }}
+          SIME_RELEASE_STORE_PASSWORD: ${{ secrets.SIME_RELEASE_STORE_PASSWORD }}
+          SIME_RELEASE_KEY_ALIAS: ${{ secrets.SIME_RELEASE_KEY_ALIAS }}
+          SIME_RELEASE_KEY_PASSWORD: ${{ secrets.SIME_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SimeApp-release-apk
-          path: SimeApp/Android/app/build/outputs/apk/release/*.apk
