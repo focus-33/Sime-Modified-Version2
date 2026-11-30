@@ -343,6 +343,9 @@ public class T9KeyboardView extends KeyboardView {
     private final class LetterPopupView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final RectF selectedRect = new RectF();
+        private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
+        private final char[] drawChar = new char[1];
         private String letters = "";
         private int selected = 1;
         private boolean uppercase;
@@ -394,20 +397,22 @@ public class T9KeyboardView extends KeyboardView {
         private void drawLetterCell(Canvas canvas, int index, float left,
                                     float top, float width, float height) {
             if (index == selected) {
-                RectF selectedRect = new RectF(left + dp(2), top + dp(2),
+                selectedRect.set(left + dp(2), top + dp(2),
                         left + width - dp(2), top + height - dp(2));
                 paint.setColor(theme.accentColor);
                 canvas.drawRoundRect(selectedRect, dp(7), dp(7), paint);
             }
             char c = letters.charAt(index);
             if (uppercase) c = Character.toUpperCase(c);
+            drawChar[0] = c;
             paint.setColor(index == selected ? android.graphics.Color.WHITE : theme.keyText);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTextSize(dp(23));
             paint.setTypeface(index == selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            float baseline = top + height / 2f - (fm.ascent + fm.descent) / 2f;
-            canvas.drawText(String.valueOf(c), left + width / 2f, baseline, paint);
+            paint.getFontMetrics(fontMetrics);
+            float baseline = top + height / 2f
+                    - (fontMetrics.ascent + fontMetrics.descent) / 2f;
+            canvas.drawText(drawChar, 0, 1, left + width / 2f, baseline, paint);
         }
     }
 

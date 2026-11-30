@@ -14,7 +14,11 @@
 
 #include <cstdint>
 #include <fstream>
+#include <list>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace sime {
 
@@ -40,6 +44,7 @@ class GruReranker::Impl {
 public:
 #ifdef SIME_ENABLE_NCNN
     bool Load(const std::filesystem::path& directory) {
+        Clear();
         std::ifstream input(directory / "gru.embedding.i8", std::ios::binary);
         char magic[4]{};
         input.read(magic, 4);
@@ -80,6 +85,16 @@ public:
     float_t Score(const std::vector<TokenID>& tokens, bool t9) const {
         if (!ready_ || tokens.empty()) return 0.0;
 
+        CacheKey key{tokens, t9};
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            const auto found = cache_index_.find(key);
+            if (found != cache_index_.end()) {
+                cache_entries_.splice(cache_entries_.begin(), cache_entries_, found->second);
+                return found->second->score;
+            }
+        }
+
         ncnn::Mat embedded(static_cast<int>(dimension_),
                            static_cast<int>(tokens.size()));
         for (std::size_t row = 0; row < tokens.size(); ++row) {
@@ -98,11 +113,33 @@ public:
         if (extractor.input("in0", embedded) != 0) return 0.0;
         ncnn::Mat output;
         if (extractor.extract("out0", output) != 0 || output.empty()) return 0.0;
-        return output[0];
+        const float_t score = output[0];
+
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            // Another decoder thread may have populated this key while inference ran.
+            const auto existing = cache_index_.find(key);
+            if (existing != cache_index_.end()) {
+                cache_entries_.splice(cache_entries_.begin(), cache_entries_, existing->second);
+                return existing->second->score;
+            }
+            cache_entries_.push_front(CacheEntry{std::move(key), score});
+            cache_index_.emplace(cache_entries_.front().key, cache_entries_.begin());
+            if (cache_entries_.size() > kMaxCachedScores) {
+                cache_index_.erase(cache_entries_.back().key);
+                cache_entries_.pop_back();
+            }
+        }
+        return score;
     }
 
     void Clear() {
         ready_ = false;
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            cache_index_.clear();
+            cache_entries_.clear();
+        }
         rows_ = 0;
         dimension_ = 0;
         scales_.clear();
@@ -110,6 +147,37 @@ public:
         pinyin_.clear();
         t9_.clear();
     }
+
+    struct CacheKey {
+        std::vector<TokenID> tokens;
+        bool t9 = false;
+
+        bool operator==(const CacheKey& other) const {
+            return t9 == other.t9 && tokens == other.tokens;
+        }
+    };
+
+    struct CacheKeyHash {
+        std::size_t operator()(const CacheKey& key) const {
+            std::size_t hash = key.t9 ? 0x9e3779b9U : 0x85ebca6bU;
+            for (TokenID token : key.tokens) {
+                const std::size_t value = std::hash<TokenID>{}(token);
+                hash ^= value + 0x9e3779b9U + (hash << 6U) + (hash >> 2U);
+            }
+            return hash;
+        }
+    };
+
+    struct CacheEntry {
+        CacheKey key;
+        float_t score = 0.0;
+    };
+
+    static constexpr std::size_t kMaxCachedScores = 1024;
+    mutable std::mutex cache_mutex_;
+    mutable std::list<CacheEntry> cache_entries_;
+    mutable std::unordered_map<CacheKey, std::list<CacheEntry>::iterator, CacheKeyHash>
+        cache_index_;
 
     ncnn::Net pinyin_;
     ncnn::Net t9_;
