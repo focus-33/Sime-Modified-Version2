@@ -71,7 +71,6 @@ public class T9KeyboardView extends KeyboardView {
     private boolean active = false;
     private List<InputKernel.PinyinAlt> pinyinAlts = java.util.Collections.emptyList();
     private String firstDigitLetters = "";
-    private boolean shiftLocked;
     private KeyView activeLetterKey;
     private String activeLetters = "";
     private int selectedLetterIndex = 1;
@@ -179,11 +178,6 @@ public class T9KeyboardView extends KeyboardView {
         KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
         if (topLeft != null) {
             topLeft.setListener((def, action) -> {
-                if (action == KeyView.KeyAction.LONG_PRESS) {
-                    shiftLocked = !shiftLocked;
-                    refreshDualStateKeys();
-                    return;
-                }
                 if (action != KeyView.KeyAction.CLICK) return;
                 if (active) {
                     emit(SimeKey.separator());
@@ -237,8 +231,7 @@ public class T9KeyboardView extends KeyboardView {
                     dismissLetterPopup();
                     if (!cancelled && !activeLetters.isEmpty()) {
                         char letter = activeLetters.charAt(selectedLetterIndex);
-                        emit(SimeKey.directLetter(shiftLocked
-                                ? Character.toUpperCase(letter) : letter));
+                        emit(SimeKey.directLetter(Character.toUpperCase(letter)));
                     }
                     activeLetterKey = null;
                     activeLetters = "";
@@ -321,7 +314,7 @@ public class T9KeyboardView extends KeyboardView {
 
     private void updateLetterPreview() {
         if (letterPopupView != null) {
-            letterPopupView.setLetters(activeLetters, selectedLetterIndex, shiftLocked);
+            letterPopupView.setLetters(activeLetters, selectedLetterIndex, true);
         }
     }
 
@@ -422,8 +415,8 @@ public class T9KeyboardView extends KeyboardView {
         if (mainGrid == null) return;
         KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
         if (topLeft != null) {
-            topLeft.setLabel(shiftLocked ? "大写" : (active ? "分词" : "@#"));
-            topLeft.setHighlighted(shiftLocked);
+            topLeft.setLabel(active ? "分词" : "@#");
+            topLeft.setHighlighted(false);
         }
         KeyView enter = rightCol.findKeyById(T9Layout.ID_ENTER);
         if (enter != null) enter.setLabel(active ? "确定" : "换行");

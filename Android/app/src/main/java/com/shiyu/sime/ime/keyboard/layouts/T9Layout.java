@@ -62,7 +62,7 @@ public final class T9Layout {
 
         b.row(KeyRow.builder(1f)
                 .key(KeyDef.normal("@#", null).id(ID_TOP_LEFT).labelSize(Typography.BODY)
-                        .hint("1").longPress(SimeKey.directLetter(' ')))
+                        .hint("1"))
                 .key(t9digit("2", "ABC"))
                 .key(t9digit("3", "DEF")));
 

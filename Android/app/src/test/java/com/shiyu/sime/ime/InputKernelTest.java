@@ -511,6 +511,19 @@ public class InputKernelTest {
     }
 
     @Test
+    public void selectingSymbolFromChineseT9ReturnsToChineseT9() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.onKey(SimeKey.toSymbol());
+        assertEquals(KeyboardMode.SYMBOL, mode());
+
+        kernel.onKey(SimeKey.punctuation("？"));
+
+        assertEquals(Arrays.asList("？"), listener.committed);
+        assertEquals(KeyboardMode.CHINESE, mode());
+        assertEquals(ChineseLayout.T9, snap().chineseLayout);
+    }
+
+    @Test
     public void punctuationFlushesPartialT9PickWithLettersTail() {
         // T9: type digits, pinyin pick, type more digits, then partial hanzi
         // pick that doesn't fully consume — punctuation should flush the
