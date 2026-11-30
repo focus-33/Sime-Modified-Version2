@@ -154,6 +154,8 @@ public class InputKernel {
 
     private KeyboardMode mode = KeyboardMode.CHINESE;
     private KeyboardMode previousMode = KeyboardMode.CHINESE;
+    /** Return to Chinese T9 after the user picks a symbol from its 符号 key. */
+    private boolean returnToT9ChineseAfterSymbol;
 
     /**
      * Helper that used to also include ADD_PHRASE; kept here so the
@@ -549,9 +551,19 @@ public class InputKernel {
             case CLEAR:           resetAll(); break;
             case PUNCTUATION:     handlePunctuation(key.text); break;
             case NUM_PUNCTUATION: showPunctuationPicker(); break;
-            case TO_NUMBER:       switchModeInternal(KeyboardMode.NUMBER); break;
-            case TO_SYMBOL:       switchModeInternal(KeyboardMode.SYMBOL); break;
-            case TO_BACK:         switchModeInternal(previousMode); break;
+            case TO_NUMBER:
+                returnToT9ChineseAfterSymbol = false;
+                switchModeInternal(KeyboardMode.NUMBER);
+                break;
+            case TO_SYMBOL:
+                returnToT9ChineseAfterSymbol = mode == KeyboardMode.CHINESE
+                        && chineseLayout == ChineseLayout.T9;
+                switchModeInternal(KeyboardMode.SYMBOL);
+                break;
+            case TO_BACK:
+                returnToT9ChineseAfterSymbol = false;
+                switchModeInternal(previousMode);
+                break;
             case TOGGLE_LANG:     handleToggleLang(); break;
             case EDIT:            fireEditAction(key.text); break;
         }
@@ -878,7 +890,12 @@ public class InputKernel {
         state.clearContext();
         previousCommitEndsWithAsciiWord = false;
         fireCommitText(text);
-        publish();
+        if (mode == KeyboardMode.SYMBOL && returnToT9ChineseAfterSymbol) {
+            returnToT9ChineseAfterSymbol = false;
+            switchModeInternal(KeyboardMode.CHINESE);
+        } else {
+            publish();
+        }
     }
 
     private void commitFirstCandidateInline() {
