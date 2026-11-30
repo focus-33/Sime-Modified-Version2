@@ -80,12 +80,8 @@ public class SimeEngine {
     private int debugDecodeCount = 0;
 
     private void maybeLogGruCacheStats() {
-        if (++debugDecodeCount % 256 != 0) return;
-        String stats = nativeGruCacheStats();
-        // The native Release build returns this marker without collecting counters.
-        if (!"debug-build-only".equals(stats) && !"unavailable".equals(stats)) {
-            Log.i(TAG, "GRU cache stats: " + stats);
-        }
+        if (!BuildConfig.DEBUG || (++debugDecodeCount % 256) != 0) return;
+        Log.i(TAG, "GRU cache stats: " + nativeGruCacheStats());
     }
 
     /**
@@ -111,13 +107,11 @@ public class SimeEngine {
         return ready ? nativeContextSize() : 2;
     }
 
-    /** Returns GRU cache counters when enabled by the native Debug build. */
+    /** Returns GRU cache counters in Debug builds; no counters are collected in Release. */
     public String gruCacheStats() {
         if (!ready) return "unavailable";
         String stats = nativeGruCacheStats();
-        if (!"debug-build-only".equals(stats) && !"unavailable".equals(stats)) {
-            Log.i(TAG, "GRU cache stats: " + stats);
-        }
+        Log.i(TAG, "GRU cache stats: " + stats);
         return stats;
     }
 
@@ -331,9 +325,23 @@ public class SimeEngine {
             return;
         }
         try {
-            File dataDir = new File(appCtx.getFilesDir(), "sime");
-            if (!dataDir.exists() && !dataDir.mkdirs()) {
-                Log.e(TAG, "cannot create data dir: " + dataDir);
+            File filesDir = appCtx.getFilesDir();
+            File dataDir = new File(filesDir, "sime");
+            // mkdirs() may return false when another initializer creates the
+            // directory between exists() and mkdirs(). Verify the final state
+            // instead of treating that harmless race as a startup failure.
+            if (!dataDir.isDirectory() && !dataDir.mkdirs()
+                    && !dataDir.isDirectory()) {
+                Log.e(TAG, "cannot create data dir: " + dataDir
+                        + " (filesDir=" + filesDir
+                        + ", exists=" + dataDir.exists()
+                        + ", isDirectory=" + dataDir.isDirectory()
+                        + ", canWrite=" + dataDir.canWrite() + ")");
+                return;
+            }
+            if (!dataDir.canWrite()) {
+                Log.e(TAG, "data dir is not writable: " + dataDir
+                        + " (filesDir=" + filesDir + ")");
                 return;
             }
             ensureAssetsFresh(appCtx, dataDir);

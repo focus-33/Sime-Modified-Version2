@@ -217,6 +217,7 @@ public:
         result = stats_;
         result.available = true;
         result.entries = cache_entries_.size();
+        result.capacity = kMaxCachedScores;
 #endif
         return result;
     }
