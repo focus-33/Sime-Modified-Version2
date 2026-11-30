@@ -33,6 +33,8 @@ public:
 
     bool Ready() const { return ready_; }
     bool GruReady() const;
+    // Debug-build GRU cache counters; returns an unavailable marker in Release.
+    std::string GruCacheStats() const;
     int ContextSize() const { return scorer_.Num() - 1; }
 
     // Cache trim hooks for the long-running daemon use case (Android

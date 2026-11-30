@@ -173,6 +173,23 @@ bool Sime::GruReady() const {
     return gru_ && gru_->Ready();
 }
 
+std::string Sime::GruCacheStats() const {
+    if (!gru_ || !gru_->Ready()) return "unavailable";
+    const auto stats = gru_->GetCacheStats();
+    if (!stats.available) return "debug-build-only";
+
+    std::ostringstream out;
+    out << "hits=" << stats.hits
+        << " misses=" << stats.misses
+        << " hit_rate=" << (stats.HitRate() * 100.0) << "%"
+        << " inference_runs=" << stats.inference_runs
+        << " inference_failures=" << stats.inference_failures
+        << " duplicate_computations=" << stats.duplicate_computations
+        << " evictions=" << stats.evictions
+        << " entries=" << stats.entries << '/' << stats.capacity;
+    return out.str();
+}
+
 void Sime::SetUserSentenceEnabled(bool enabled) {
     user_sentence_enabled_ = enabled;
 }

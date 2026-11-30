@@ -62,6 +62,14 @@ Java_com_shiyu_sime_SimeEngine_nativeIsReady(
     return (g_sime && g_sime->Ready()) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_shiyu_sime_SimeEngine_nativeGruCacheStats(
+    JNIEnv* env, jclass /*clazz*/) {
+    if (!g_sime || !g_sime->Ready()) return env->NewStringUTF("unavailable");
+    const auto stats = g_sime->GruCacheStats();
+    return env->NewStringUTF(stats.c_str());
+}
+
 JNIEXPORT jint JNICALL
 Java_com_shiyu_sime_SimeEngine_nativeContextSize(
     JNIEnv* /*env*/, jclass /*clazz*/) {

@@ -50,6 +50,7 @@ public class SimeEngine {
     private static native boolean nativeLoadResources(String triePath, String modelPath);
     private static native boolean nativeIsReady();
     private static native int nativeContextSize();
+    private static native String nativeGruCacheStats();
     private static native void nativeResetCaches();
 
     // Decode methods store results in C++, return count.
@@ -76,6 +77,12 @@ public class SimeEngine {
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
+    private int debugDecodeCount = 0;
+
+    private void maybeLogGruCacheStats() {
+        if (!BuildConfig.DEBUG || (++debugDecodeCount % 256) != 0) return;
+        Log.i(TAG, "GRU cache stats: " + nativeGruCacheStats());
+    }
 
     /**
      * Absolute path to the on-disk user-sentence history file.
@@ -98,6 +105,14 @@ public class SimeEngine {
     /** Max context tokens the LM can use (n-gram order minus 1). */
     public int contextSize() {
         return ready ? nativeContextSize() : 2;
+    }
+
+    /** Returns GRU cache counters in Debug builds; no counters are collected in Release. */
+    public String gruCacheStats() {
+        if (!ready) return "unavailable";
+        String stats = nativeGruCacheStats();
+        Log.i(TAG, "GRU cache stats: " + stats);
+        return stats;
     }
 
     /** Hard cache release for memory-pressure callbacks (onTrimMemory). */
@@ -187,6 +202,7 @@ public class SimeEngine {
     public DecodeResult[] decodeSentence(String input, int extra) {
         if (!ready) return new DecodeResult[0];
         int count = nativeDecodeSentence(input, extra);
+        maybeLogGruCacheStats();
         return readResults(count);
     }
 
@@ -197,6 +213,7 @@ public class SimeEngine {
         if (!ready) return new DecodeResult[0];
         int count = nativeDecodeNumSentence(
                 prefixLetters != null ? prefixLetters : "", digits, extra);
+        maybeLogGruCacheStats();
         return readResults(count);
     }
 
@@ -207,6 +224,7 @@ public class SimeEngine {
         if (!ready || contextIds == null || contextIds.length == 0)
             return new DecodeResult[0];
         int count = nativeNextTokens(contextIds, limit, enOnly);
+        maybeLogGruCacheStats();
         return readResults(count);
     }
 
@@ -217,6 +235,7 @@ public class SimeEngine {
         if (!ready || prefix == null || prefix.isEmpty())
             return new DecodeResult[0];
         int count = nativeGetTokens(prefix, limit, enOnly);
+        maybeLogGruCacheStats();
         return readResults(count);
     }
 

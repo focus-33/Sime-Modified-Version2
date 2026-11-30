@@ -51,7 +51,10 @@ android {
             // Use Release optimization for native C++ even in debug APK
             externalNativeBuild {
                 cmake {
-                    arguments("-DCMAKE_BUILD_TYPE=Release")
+                    arguments(
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DSIME_GRU_CACHE_STATS=ON"
+                    )
                 }
             }
         }
