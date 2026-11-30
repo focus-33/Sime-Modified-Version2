@@ -27,11 +27,11 @@ public final class SimePrefs {
     }
 
     public ChineseLayout getChineseLayout() {
-        String v = sp.getString(KEY_CHINESE_LAYOUT, ChineseLayout.QWERTY.name());
+        String v = sp.getString(KEY_CHINESE_LAYOUT, ChineseLayout.T9.name());
         try {
             return ChineseLayout.valueOf(v);
         } catch (IllegalArgumentException e) {
-            return ChineseLayout.QWERTY;
+            return ChineseLayout.T9;
         }
     }
 
@@ -40,7 +40,7 @@ public final class SimePrefs {
     }
 
     public boolean getPredictionEnabled() {
-        return sp.getBoolean(KEY_PREDICTION_ENABLED, true);
+        return sp.getBoolean(KEY_PREDICTION_ENABLED, false);
     }
 
     public void setPredictionEnabled(boolean enabled) {
