@@ -15,6 +15,64 @@ import java.util.List;
 public class TraditionalConverter {
 
     private volatile String[] table;
+    private volatile File sourceFile;
+    private final Object loadLock = new Object();
+    private boolean loading;
+    private final List<Runnable> loadCallbacks = new ArrayList<>();
+
+    /** Configure the extracted asset location without reading it. */
+    public void setSource(File ftDict) {
+        sourceFile = ftDict;
+    }
+
+    /**
+     * Load the table on demand. Calls made while a load is in progress are
+     * coalesced; callbacks run after the load attempt finishes. The small
+     * wait loop allows the native engine's background asset extraction to
+     * finish without blocking the IME or decoder thread.
+     */
+    public void loadAsync(Runnable onLoaded) {
+        boolean alreadyLoaded;
+        synchronized (loadLock) {
+            alreadyLoaded = table != null;
+            if (!alreadyLoaded && onLoaded != null) loadCallbacks.add(onLoaded);
+            if (!alreadyLoaded && loading) return;
+            if (!alreadyLoaded) loading = true;
+        }
+        if (alreadyLoaded) {
+            if (onLoaded != null) onLoaded.run();
+            return;
+        }
+        Thread worker = new Thread(() -> {
+            File file = sourceFile;
+            for (int i = 0; i < 100 && (file == null || !file.exists()); i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                file = sourceFile;
+            }
+            if (file != null && file.exists()) load(file);
+
+            List<Runnable> callbacks;
+            synchronized (loadLock) {
+                loading = false;
+                callbacks = new ArrayList<>(loadCallbacks);
+                loadCallbacks.clear();
+            }
+            for (Runnable callback : callbacks) {
+                try { callback.run(); } catch (RuntimeException ignored) { }
+            }
+        }, "sime-trad-table-load");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    public boolean isLoaded() {
+        return table != null;
+    }
 
     public void load(File ftDict) {
         if (ftDict == null || !ftDict.exists()) return;

@@ -78,22 +78,13 @@ public class SimeService extends InputMethodService
                 new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
         clipboardWatcher = new ClipboardWatcher(this);
         clipboardWatcher.start();
-        // Load the trad table on a background thread so we don't stall
-        // IME startup on the ~2MB file read. Engine.start() already runs
-        // its own background extraction; we piggyback after a short delay
-        // so the assets are likely on disk by the time we read.
+        // The traditional table is large and traditional output is off by
+        // default. Configure its location now, but load it only if the user
+        // enables traditional output.
         tradConverter = new TraditionalConverter();
+        File simeDir = new File(getApplicationContext().getFilesDir(), "sime");
+        tradConverter.setSource(new File(simeDir, "sime.ft.dict.txt"));
         kernel.setTraditionalConverter(tradConverter);
-        new Thread(() -> {
-            File simeDir = new File(getApplicationContext().getFilesDir(), "sime");
-            File ftDict = new File(simeDir, "sime.ft.dict.txt");
-            // Wait briefly for the native engine's background extraction.
-            for (int i = 0; i < 30; i++) {
-                if (ftDict.exists()) break;
-                try { Thread.sleep(100); } catch (InterruptedException e) { break; }
-            }
-            tradConverter.load(ftDict);
-        }, "sime-asset-load").start();
         applyPrefs();
     }
 

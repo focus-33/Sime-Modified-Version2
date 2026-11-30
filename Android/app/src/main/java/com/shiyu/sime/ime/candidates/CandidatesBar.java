@@ -385,6 +385,8 @@ public class CandidatesBar extends FrameLayout {
     }
 
     public void render(InputKernel.Snapshot snap) {
+        boolean pickerModeChanged = this.pickerMode != snap.inPunctuationPicker;
+        boolean candidateListChanged = snap.candidates != lastRenderedCandidates;
         this.pickerMode = snap.inPunctuationPicker;
         applyPickerShift();
         InputState state = snap.state;
@@ -443,8 +445,10 @@ public class CandidatesBar extends FrameLayout {
         } else {
             showIdle();
         }
-        if (pickerMode) post(this::layoutPickerCells);
-        post(this::applyPickerRaise);
+        if (pickerMode && (pickerModeChanged || candidateListChanged)) {
+            post(this::layoutPickerCells);
+        }
+        if (pickerModeChanged) post(this::applyPickerRaise);
     }
 
     private void showIdle() {
@@ -579,9 +583,20 @@ public class CandidatesBar extends FrameLayout {
      */
     private final java.util.List<TextView> candidatePool = new java.util.ArrayList<>();
     private final java.util.List<View> dividerPool = new java.util.ArrayList<>();
+    /** Encodes the click/long-press binding currently installed in each pooled cell. */
+    private final java.util.List<Integer> boundClickTargets = new java.util.ArrayList<>();
+    private List<DecodeResult> lastRenderedCandidates;
+    private boolean lastRenderedPickerMode;
 
     private void populateCandidates(List<DecodeResult> candidates) {
         populateCandidates(candidates, false, null);
+    }
+
+    private static void setPaddingIfChanged(View view, int left, int top, int right, int bottom) {
+        if (view.getPaddingLeft() != left || view.getPaddingTop() != top
+                || view.getPaddingRight() != right || view.getPaddingBottom() != bottom) {
+            view.setPadding(left, top, right, bottom);
+        }
     }
 
     /**
@@ -609,11 +624,14 @@ public class CandidatesBar extends FrameLayout {
         this.activeCandidateCount = totalCells;
         // Symbol list (1 key): spread the symbols over the whole row so the
         // gaps to the left and right borders are equal.
-        candidateScroll.setFillViewport(pickerMode);
+        if (candidateScroll.isFillViewport() != pickerMode) {
+            candidateScroll.setFillViewport(pickerMode);
+        }
         android.view.ViewGroup.LayoutParams cLp = candidateContainer.getLayoutParams();
-        if (cLp != null) {
-            cLp.width = pickerMode ? LinearLayout.LayoutParams.MATCH_PARENT
-                    : LinearLayout.LayoutParams.WRAP_CONTENT;
+        int desiredWidth = pickerMode ? LinearLayout.LayoutParams.MATCH_PARENT
+                : LinearLayout.LayoutParams.WRAP_CONTENT;
+        if (cLp != null && cLp.width != desiredWidth) {
+            cLp.width = desiredWidth;
             candidateContainer.setLayoutParams(cLp);
         }
         for (int i = 0; i < candidateContainer.getChildCount(); i++) {
@@ -625,9 +643,14 @@ public class CandidatesBar extends FrameLayout {
                 if (ll.weight != w) { ll.weight = w; child.setLayoutParams(ll); }
             }
         }
-        // A new candidate list (e.g. the next syllable after picking a word)
-        // always starts from its first candidate, not the old scroll spot.
-        resetCandidateScroll();
+        // A genuinely new candidate list starts from the first item. Repeated
+        // state publishes that reuse the same list do not force the strip back
+        // to the beginning while the user is scrolling it.
+        if (candidates != lastRenderedCandidates || pickerMode != lastRenderedPickerMode) {
+            resetCandidateScroll();
+        }
+        lastRenderedCandidates = candidates;
+        lastRenderedPickerMode = pickerMode;
 
         // Grow the pool to cover the current candidate count. New
         // entries are appended in pair order (candidate then divider)
@@ -641,6 +664,7 @@ public class CandidatesBar extends FrameLayout {
             tv.setFocusable(true);
             candidateContainer.addView(tv);
             candidatePool.add(tv);
+            boundClickTargets.add(Integer.MIN_VALUE);
 
             View divider = new View(getContext());
             divider.setBackgroundColor(Color.argb(40,
@@ -665,27 +689,42 @@ public class CandidatesBar extends FrameLayout {
                     // the pinyin-segment highlight style in buildPreedit.
                     // Tapping commits the literal buffer.
                     int tint = (theme.accentColor & 0x00FFFFFF) | 0x40000000;
-                    SpannableString span = new SpannableString(englishBuffer);
-                    span.setSpan(new BackgroundColorSpan(tint),
-                            0, span.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    tv.setText(span);
+                    if (boundClickTargets.get(i) != -2
+                            || !android.text.TextUtils.equals(tv.getText(), englishBuffer)) {
+                        SpannableString span = new SpannableString(englishBuffer);
+                        span.setSpan(new BackgroundColorSpan(tint),
+                                0, span.length(),
+                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        tv.setText(span);
+                    }
                     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, Typography.TITLE);
                     tv.setTextColor(theme.candidateText);
                     tv.setTypeface(null, Typeface.NORMAL);
-                    tv.setPadding(dp(12), dp(1), dp(12), dp(1));
+                    if (!pickerMode) {
+                        setPaddingIfChanged(tv, dp(12), dp(1), dp(12), dp(1));
+                    }
                     tv.setBackground(null);
-                    InputFeedbacks.wireClick(tv,
-                            () -> listener.onEnglishLiteralCommit());
-                    tv.setOnTouchListener(null);
+                    if (boundClickTargets.get(i) != -2) {
+                        InputFeedbacks.wireClick(tv,
+                                () -> listener.onEnglishLiteralCommit());
+                        tv.setOnTouchListener(null);
+                        boundClickTargets.set(i, -2);
+                    }
                 } else {
                     int candIdx = hasBufferCell ? (i - 1) : i;
                     final int idx = candIdx;
                     DecodeResult c = candidates.get(candIdx);
-                    tv.setText(c.text);
+                    int clickTarget = englishStyle ? -100000 - idx : idx;
+                    boolean bindingChanged = boundClickTargets.get(i) != clickTarget;
+                    if (bindingChanged || !android.text.TextUtils.equals(tv.getText(), c.text)) {
+                        tv.setText(c.text);
+                    }
                     tv.setBackground(null);
-                    // Reset padding (buffer cell tightened it).
-                    tv.setPadding(dp(12), dp(1), dp(12), dp(1));
+                    // Keep the computed even spacing while the symbol picker
+                    // is active; normal candidates use the standard padding.
+                    if (!pickerMode) {
+                        setPaddingIfChanged(tv, dp(12), dp(1), dp(12), dp(1));
+                    }
                     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, Typography.TITLE);
                     if (englishStyle) {
                         // English candidates / predictions: no first-cell
@@ -702,12 +741,15 @@ public class CandidatesBar extends FrameLayout {
                             tv.setTypeface(null, Typeface.NORMAL);
                         }
                     }
-                    InputFeedbacks.wireClick(tv, () -> listener.onCandidatePick(idx));
-                    if (englishStyle) {
-                        tv.setOnTouchListener(null);
-                    } else {
-                        CandidateMenu.attachLongPress(tv,
-                                () -> listener.onCandidateLongPress(idx, tv));
+                    if (bindingChanged) {
+                        InputFeedbacks.wireClick(tv, () -> listener.onCandidatePick(idx));
+                        if (englishStyle) {
+                            tv.setOnTouchListener(null);
+                        } else {
+                            CandidateMenu.attachLongPress(tv,
+                                    () -> listener.onCandidateLongPress(idx, tv));
+                        }
+                        boundClickTargets.set(i, clickTarget);
                     }
                 }
                 tv.setVisibility(VISIBLE);
@@ -817,7 +859,7 @@ public class CandidatesBar extends FrameLayout {
         if (!pickerMode || candidateContainer == null) return;
         int avail = getWidth() - dp(16); // activeView has 8dp on each side
         if (avail <= 0) return;
-        List<TextView> cells = new java.util.ArrayList<>();
+        int cellCount = 0;
         int dividers = 0;
         float textSum = 0f;
         for (int i = 0; i < candidateContainer.getChildCount(); i++) {
@@ -825,7 +867,7 @@ public class CandidatesBar extends FrameLayout {
             if (child.getVisibility() == GONE) continue;
             if (child instanceof TextView) {
                 TextView tv = (TextView) child;
-                cells.add(tv);
+                cellCount++;
                 textSum += tv.getPaint().measureText(tv.getText().toString());
             } else {
                 dividers += Math.max(1, child.getLayoutParams() != null
@@ -833,12 +875,16 @@ public class CandidatesBar extends FrameLayout {
                         ? child.getLayoutParams().width : dp(1));
             }
         }
-        if (cells.isEmpty()) return;
-        float pad = (avail - textSum - dividers) / (2f * cells.size());
+        if (cellCount == 0) return;
+        float pad = (avail - textSum - dividers) / (2f * cellCount);
         int p = Math.round(Math.max(dp(2), Math.min(dp(12), pad)));
-        for (TextView tv : cells) {
-            if (tv.getPaddingLeft() != p || tv.getPaddingRight() != p) {
-                tv.setPadding(p, tv.getPaddingTop(), p, tv.getPaddingBottom());
+        for (int i = 0; i < candidateContainer.getChildCount(); i++) {
+            View child = candidateContainer.getChildAt(i);
+            if (child instanceof TextView && child.getVisibility() != GONE) {
+                TextView tv = (TextView) child;
+                if (tv.getPaddingLeft() != p || tv.getPaddingRight() != p) {
+                    tv.setPadding(p, tv.getPaddingTop(), p, tv.getPaddingBottom());
+                }
             }
         }
     }

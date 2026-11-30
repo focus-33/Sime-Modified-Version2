@@ -15,7 +15,9 @@ import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Input logic core. Owns the single {@link InputState} instance, dispatches
@@ -170,7 +172,8 @@ public class InputKernel {
     private ChineseLayout chineseLayout = ChineseLayout.T9;
     private boolean predictionEnabled = false;
     private boolean traditionalEnabled = false;
-    private com.shiyu.sime.ime.data.TraditionalConverter tradConverter;
+    private volatile com.shiyu.sime.ime.data.TraditionalConverter tradConverter;
+    private boolean traditionalLoadRequested = false;
     /** Set true while the user is in a password / OTP / "no personalized
      *  learning" field. Suppresses prediction without changing the user's
      *  saved pref — flips back automatically when the field changes. */
@@ -178,12 +181,34 @@ public class InputKernel {
 
     private List<DecodeResult> candidates = Collections.emptyList();
     private List<QuickPhraseStore.Entry> personalDictionary = Collections.emptyList();
+    private Map<String, List<QuickPhraseStore.Entry>> personalDictionaryIndex = Collections.emptyMap();
 
-    /** Replace the user dictionary snapshot without blocking the UI thread. */
+    /** Replace the user dictionary snapshot and build lookup indexes off the UI thread. */
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> personalDictionary = copy);
+        engineRunner.post(() -> {
+            personalDictionary = copy;
+            rebuildPersonalDictionaryIndex();
+        });
+    }
+
+    /** Build only the active-layout index to avoid retaining duplicate keys. */
+    private void rebuildPersonalDictionaryIndex() {
+        Map<String, List<QuickPhraseStore.Entry>> index = new HashMap<>();
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry == null || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+            String code = chineseLayout == ChineseLayout.T9
+                    ? encodeT9(entry.pinyin) : entry.pinyin;
+            if (code.isEmpty()) continue;
+            List<QuickPhraseStore.Entry> matches = index.get(code);
+            if (matches == null) {
+                matches = new ArrayList<>();
+                index.put(code, matches);
+            }
+            matches.add(entry);
+        }
+        personalDictionaryIndex = index;
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
@@ -288,7 +313,11 @@ public class InputKernel {
     public ChineseLayout getInitialChineseLayout() { return chineseLayout; }
 
     public void setChineseLayout(ChineseLayout l) {
-        engineRunner.post(() -> { this.chineseLayout = l; });
+        engineRunner.post(() -> {
+            if (this.chineseLayout == l) return;
+            this.chineseLayout = l;
+            rebuildPersonalDictionaryIndex();
+        });
     }
 
     public void setPredictionEnabled(boolean enabled) {
@@ -304,7 +333,16 @@ public class InputKernel {
     public void setTraditionalEnabled(boolean enabled) {
         engineRunner.post(() -> {
             this.traditionalEnabled = enabled;
-            // Re-publish with trad-mapped candidate text (or simp if off).
+            if (enabled && tradConverter != null && !tradConverter.isLoaded()
+                    && !traditionalLoadRequested) {
+                traditionalLoadRequested = true;
+                tradConverter.loadAsync(() -> engineRunner.post(() -> {
+                    traditionalLoadRequested = false;
+                    if (traditionalEnabled) publish();
+                }));
+            }
+            // Publish immediately; if the table is still loading, candidates
+            // remain simplified until the background load completes.
             publish();
         });
     }
@@ -351,6 +389,14 @@ public class InputKernel {
     public void setTraditionalConverter(
             com.shiyu.sime.ime.data.TraditionalConverter c) {
         this.tradConverter = c;
+        if (c != null && traditionalEnabled && !c.isLoaded()
+                && !traditionalLoadRequested) {
+            traditionalLoadRequested = true;
+            c.loadAsync(() -> engineRunner.post(() -> {
+                traditionalLoadRequested = false;
+                if (traditionalEnabled) publish();
+            }));
+        }
     }
 
     /**
@@ -1192,19 +1238,19 @@ public class InputKernel {
                     }
                 }
             }
-            for (QuickPhraseStore.Entry entry : personalDictionary) {
-                // Entries store pinyin letters. On the nine-key the typed
-                // code is digits, so compare against the entry's key
-                // digits; on the full keyboard compare the letters.
-                String entryCode = chineseLayout == ChineseLayout.T9
-                        ? encodeT9(entry.pinyin) : entry.pinyin;
-                if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
-                DecodeResult custom = new DecodeResult(
-                        entry.text, entry.pinyin, consumedInput);
-                String customKey = custom.text + "\u0001" + custom.consumed;
-                if (seenKeys.add(customKey)) {
-                    out.add(custom);
-                    if (topCandidate == null) topCandidate = custom;
+            // Dictionary entries are indexed when the dictionary changes;
+            // the hot decode path now performs one map lookup instead of
+            // re-encoding every personal entry on every keystroke.
+            List<QuickPhraseStore.Entry> personalMatches = personalDictionaryIndex.get(typedCode);
+            if (personalMatches != null) {
+                for (QuickPhraseStore.Entry entry : personalMatches) {
+                    DecodeResult custom = new DecodeResult(
+                            entry.text, entry.pinyin, consumedInput);
+                    String customKey = custom.text + "\u0001" + custom.consumed;
+                    if (seenKeys.add(customKey)) {
+                        out.add(custom);
+                        if (topCandidate == null) topCandidate = custom;
+                    }
                 }
             }
         }
@@ -1628,11 +1674,16 @@ public class InputKernel {
     /**
      * Apply traditional conversion to a candidate list (per-token via
      * {@link com.shiyu.sime.ime.data.TraditionalConverter}). Returns
-     * a defensive copy regardless so the caller can mutate freely.
+     * a converted list when needed. Unconverted decode snapshots are shared
+     * because the kernel replaces rather than mutates them after publication.
      */
     private List<DecodeResult> tradTransform(List<DecodeResult> in) {
-        if (!traditionalEnabled || tradConverter == null || in.isEmpty()) {
-            return new ArrayList<>(in);
+        if (!traditionalEnabled || tradConverter == null || in.isEmpty()
+                || !tradConverter.isLoaded()) {
+            // Candidate lists are replaced, not mutated, by decode(). Sharing
+            // this immutable-by-convention snapshot avoids a full list copy
+            // on every ordinary simplified-Chinese render.
+            return in;
         }
         List<DecodeResult> out = new ArrayList<>(in.size());
         for (DecodeResult r : in) {
