@@ -80,8 +80,12 @@ public class SimeEngine {
     private int debugDecodeCount = 0;
 
     private void maybeLogGruCacheStats() {
-        if (!BuildConfig.DEBUG || (++debugDecodeCount % 256) != 0) return;
-        Log.i(TAG, "GRU cache stats: " + nativeGruCacheStats());
+        if (++debugDecodeCount % 256 != 0) return;
+        String stats = nativeGruCacheStats();
+        // The native Release build returns this marker without collecting counters.
+        if (!"debug-build-only".equals(stats) && !"unavailable".equals(stats)) {
+            Log.i(TAG, "GRU cache stats: " + stats);
+        }
     }
 
     /**
@@ -107,11 +111,13 @@ public class SimeEngine {
         return ready ? nativeContextSize() : 2;
     }
 
-    /** Returns GRU cache counters in Debug builds; no counters are collected in Release. */
+    /** Returns GRU cache counters when enabled by the native Debug build. */
     public String gruCacheStats() {
         if (!ready) return "unavailable";
         String stats = nativeGruCacheStats();
-        Log.i(TAG, "GRU cache stats: " + stats);
+        if (!"debug-build-only".equals(stats) && !"unavailable".equals(stats)) {
+            Log.i(TAG, "GRU cache stats: " + stats);
+        }
         return stats;
     }
 

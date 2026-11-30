@@ -59,6 +59,12 @@ android {
             }
         }
         release {
+            // Keep diagnostic counters disabled in the production native library.
+            externalNativeBuild {
+                cmake {
+                    arguments("-DSIME_GRU_CACHE_STATS=OFF")
+                }
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
