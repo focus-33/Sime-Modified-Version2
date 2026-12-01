@@ -112,10 +112,6 @@ public class QuickPhraseEditActivity extends Activity {
         QuickPhraseStore store = new QuickPhraseStore(this);
         if (editIndex >= 0) store.updateAt(editIndex, text, pinyin);
         else store.add(text, pinyin);
-        // Do not rely solely on onStartInputView: this editor is launched over
-        // an already-running IME and Android may keep that input view instance.
-        // Refresh the live kernel as soon as the persisted entry is saved.
-        SimeService.refreshPersonalDictionary();
         finish();
     }
 

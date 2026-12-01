@@ -237,14 +237,6 @@ public class SimeService extends InputMethodService
                 && service.engine.replaceUserSentenceFromMergedFile(mergedFile);
     }
 
-    /** Reload the persisted personal dictionary into the live input kernel. */
-    public static void refreshPersonalDictionary() {
-        SimeService service = instance;
-        if (service == null || service.kernel == null) return;
-        service.kernel.setPersonalDictionary(
-                new com.shiyu.sime.ime.data.QuickPhraseStore(service).getEntries());
-    }
-
     public static String currentNativeVocabSignature() {
         SimeService service = instance;
         if (service == null || service.engine == null) return "";
