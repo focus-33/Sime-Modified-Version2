@@ -42,8 +42,8 @@ public class CandidatesBar extends FrameLayout {
      * expanded candidate grid still receives the complete list.
      */
     private static final int MAX_STRIP_CANDIDATES = 24;
-    /** Longer tail for a single T9 syllable, where users often need rare chars. */
-    private static final int MAX_SINGLE_SYLLABLE_CANDIDATES = 96;
+    /** Single-syllable T9 input uses the same bounded strip limit. */
+    private static final int MAX_SINGLE_SYLLABLE_CANDIDATES = 24;
 
     /**
      * Single listener for all bar events. Default no-op methods so each
