@@ -134,17 +134,18 @@ void DoubleArray::AdvanceT9States(std::vector<PinyinState>& states,
         states.clear();
         return;
     }
-    if (ch == static_cast<uint8_t>('\'')) {
+    if (ch == static_cast<uint8_t>('\'')
+            || (ch >= 'a' && ch <= 'z')
+            || (ch >= 'A' && ch <= 'Z')) {
+        // Alphabetic prefix characters come from an explicitly selected
+        // pinyin syllable and must remain exact. Only numeric input is
+        // expanded to the letters sharing a T9 key.
         AdvancePinyin(states, ch);
         return;
     }
     const char* letters = expand ? expand(ch) : nullptr;
     if (letters && letters[0]) {
         AdvanceT9(states, letters);
-        return;
-    }
-    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
-        AdvancePinyin(states, ch);
         return;
     }
     states.clear();
@@ -419,14 +420,16 @@ std::vector<SearchResult> DoubleArray::PrefixSearchT9(
         if (results.size() >= max_num) break;
         auto ch = static_cast<uint8_t>(digits[i]);
 
-        if (ch == '\'') {
+        if (ch == '\''
+                || (ch >= 'a' && ch <= 'z')
+                || (ch >= 'A' && ch <= 'Z')) {
+            // A confirmed letter prefix is not a T9 digit. Do not widen it
+            // back to the full keypad letter group during mixed decoding.
             AdvancePinyin(states, ch);
         } else {
             const char* letters = expand(ch);
             if (letters && letters[0]) {
                 AdvanceT9(states, letters);
-            } else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
-                AdvancePinyin(states, ch);
             } else {
                 states.clear();
                 break;

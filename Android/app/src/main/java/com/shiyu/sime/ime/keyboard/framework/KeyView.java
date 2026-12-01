@@ -71,6 +71,7 @@ public class KeyView extends View {
     // typical IMEs (yuyansdk uses similar numbers).
     private static final long LONG_PRESS_DELAY_MS = 300L;
     private long longPressDelayMs = LONG_PRESS_DELAY_MS;
+    private boolean longPressEnabled;
     private static final long REPEAT_START_DELAY_MS = 400L;
     private static final long REPEAT_INTERVAL_MS = 50L;
 
@@ -78,7 +79,7 @@ public class KeyView extends View {
         @Override public void run() {
             if (!pressed) return;
             longPressFired = true;
-            if (listener != null && def.longPressAction != null) {
+            if (listener != null && longPressEnabled) {
                 listener.onKey(def, KeyAction.LONG_PRESS);
             }
         }
@@ -102,6 +103,7 @@ public class KeyView extends View {
         super(context);
         this.theme = theme;
         this.def = def;
+        this.longPressEnabled = def.longPressAction != null;
         this.label = def.label;
         this.hintLabel = def.hintLabel;
         this.marginPx = dp(keyMarginDp);
@@ -140,6 +142,9 @@ public class KeyView extends View {
     /** Override the long-press trigger delay for this key only. */
     public void setLongPressDelayMs(long delayMs) {
         this.longPressDelayMs = Math.max(1L, delayMs);
+        // Custom listeners may handle LONG_PRESS even when the static KeyDef
+        // has no longPressAction (for example the T9 top-left 1 key).
+        this.longPressEnabled = true;
     }
     public void setTouchSequenceListener(TouchSequenceListener l) {
         this.touchSequenceListener = l;
@@ -296,7 +301,7 @@ public class KeyView extends View {
                         listener.onKey(def, KeyAction.CLICK);
                     }
                     postDelayed(repeatRunnable, REPEAT_START_DELAY_MS);
-                } else if (def.longPressAction != null) {
+                } else if (longPressEnabled) {
                     postDelayed(longPressRunnable, longPressDelayMs);
                 }
                 return true;
