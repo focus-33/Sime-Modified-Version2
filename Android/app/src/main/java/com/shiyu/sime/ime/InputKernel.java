@@ -228,7 +228,18 @@ public class InputKernel {
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> { personalDictionary = copy; clearDecodeCache(); });
+        engineRunner.post(() -> {
+            personalDictionary = copy;
+            clearDecodeCache();
+            // The dictionary can be edited while the IME process and its input
+            // view remain alive. Re-decode the current composition immediately;
+            // waiting for another key event can leave the old candidate snapshot
+            // visible and makes newly saved readings appear unavailable.
+            if (!state.buffer.isEmpty()) {
+                decode();
+                publish();
+            }
+        });
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
