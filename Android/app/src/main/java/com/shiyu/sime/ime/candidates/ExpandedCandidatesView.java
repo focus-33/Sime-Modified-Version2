@@ -205,6 +205,15 @@ public class ExpandedCandidatesView extends LinearLayout {
         resetMainScrollOnNextRender = true;
     }
 
+    /** Reset the current page whenever the expanded candidate panel is left. */
+    public void resetMainScrollToTop() {
+        resetMainScrollOnNextRender = false;
+        if (mainScroll != null) {
+            mainScroll.scrollTo(0, 0);
+            mainScroll.post(() -> mainScroll.scrollTo(0, 0));
+        }
+    }
+
     private void renderLeftStrip(List<InputKernel.PinyinAlt> alts, String fallbackLetters) {
         leftItemsUsed = 0;
         java.util.HashSet<String> shown = new java.util.HashSet<>();

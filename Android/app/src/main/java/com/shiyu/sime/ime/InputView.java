@@ -107,6 +107,26 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     }
 
     /**
+     * Clear view-local panels when the IME window returns from the background.
+     * The kernel publishes the default Chinese snapshot separately; forcing
+     * a keyboard rebuild here also discards nested settings/picker UI state.
+     */
+    public void resetTransientPanels() {
+        expanded = false;
+        candidatesBar.setExpanded(false);
+        removeExpandedView();
+        if (expandedView != null) expandedView.resetMainScrollToTop();
+
+        if (composerOverlay != null) {
+            removeView(composerOverlay);
+            composerOverlay = null;
+        }
+        composing = false;
+        shownMode = null;
+        shownLayout = null;
+    }
+
+    /**
      * Called when the user taps the ← icon on the candidates bar
      * (which only appears in settings mode). Pops one settings layer;
      * the SettingsKeyboardView decides whether to exit when the stack
@@ -176,6 +196,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
             installExpandedView();
         } else {
             removeExpandedView();
+            if (expandedView != null) expandedView.resetMainScrollToTop();
             // Force keyboard rebuild on the next swapKeyboardIfNeeded.
             shownMode = null;
             shownLayout = null;

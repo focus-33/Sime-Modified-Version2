@@ -42,6 +42,8 @@ public class SimeService extends InputMethodService
     private InputView inputView;
     private ClipboardWatcher clipboardWatcher;
     private TraditionalConverter tradConverter;
+    /** Set after the IME window is hidden; consumed on its next foreground show. */
+    private boolean inputWindowWasHidden;
 
     /**
      * When non-null, commits / deletes / preedit are routed here
@@ -78,13 +80,22 @@ public class SimeService extends InputMethodService
                 new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
         clipboardWatcher = new ClipboardWatcher(this);
         clipboardWatcher.start();
-        // The traditional table is large and traditional output is off by
-        // default. Configure its location now, but load it only if the user
-        // enables traditional output.
+        // Load the trad table on a background thread so we don't stall
+        // IME startup on the ~2MB file read. Engine.start() already runs
+        // its own background extraction; we piggyback after a short delay
+        // so the assets are likely on disk by the time we read.
         tradConverter = new TraditionalConverter();
-        File simeDir = new File(getApplicationContext().getFilesDir(), "sime");
-        tradConverter.setSource(new File(simeDir, "sime.ft.dict.txt"));
         kernel.setTraditionalConverter(tradConverter);
+        new Thread(() -> {
+            File simeDir = new File(getApplicationContext().getFilesDir(), "sime");
+            File ftDict = new File(simeDir, "sime.ft.dict.txt");
+            // Wait briefly for the native engine's background extraction.
+            for (int i = 0; i < 30; i++) {
+                if (ftDict.exists()) break;
+                try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+            }
+            tradConverter.load(ftDict);
+        }, "sime-asset-load").start();
         applyPrefs();
     }
 
@@ -96,6 +107,22 @@ public class SimeService extends InputMethodService
             kernel.setPersonalDictionary(
                     new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
         }
+    }
+
+    @Override
+    public void onWindowHidden() {
+        super.onWindowHidden();
+        inputWindowWasHidden = true;
+        com.shiyu.sime.ime.candidates.CandidateMenu.dismissActive();
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        if (!inputWindowWasHidden) return;
+        inputWindowWasHidden = false;
+        if (inputView != null) inputView.resetTransientPanels();
+        if (kernel != null) kernel.resetToDefault();
     }
 
     @Override

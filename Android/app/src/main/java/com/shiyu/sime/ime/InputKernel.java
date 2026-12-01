@@ -311,6 +311,20 @@ public class InputKernel {
         engineRunner.post(this::resetAll);
     }
 
+    /** Reset every transient input mode after the IME window returns to foreground. */
+    public void resetToDefault() {
+        engineRunner.post(() -> {
+            // Remove any unfinished preedit without committing it to the host.
+            fireSetComposingText("");
+            mode = KeyboardMode.CHINESE;
+            previousMode = KeyboardMode.CHINESE;
+            chineseLayout = ChineseLayout.T9;
+            returnToT9ChineseAfterSymbol = false;
+            state.clearContext();
+            resetAll();
+        });
+    }
+
     public void onFinishInput() {
         engineRunner.post(() -> {
             resetAll();
@@ -1779,6 +1793,10 @@ public class InputKernel {
         pinyinAlts = Collections.emptyList();
         topUnits = "";
         inPunctuationPicker = false;
+        inWordToCharMode = false;
+        choosingWordToCharCharacter = false;
+        wordToCharPhrase = "";
+        returnToT9ChineseAfterSymbol = false;
         englishBuffer.setLength(0);
         previousCommitEndsWithAsciiWord = false;
         publish();
