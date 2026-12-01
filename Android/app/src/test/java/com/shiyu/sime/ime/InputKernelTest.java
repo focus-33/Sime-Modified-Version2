@@ -898,7 +898,7 @@ public class InputKernelTest {
     }
 
     @Test
-    public void personalDictionaryPhraseCanComposeInsideLongT9Input() {
+    public void personalDictionaryIsNotMixedIntoLongT9InputWithoutSyllablePicks() {
         kernel.setChineseLayout(ChineseLayout.T9);
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("你好", "nihao")));
@@ -909,9 +909,50 @@ public class InputKernelTest {
             kernel.onKey(SimeKey.digit(digit));
         }
 
-        assertFalse(candidates().isEmpty());
-        assertEquals("大你好个", candidates().get(0).text);
-        assertEquals(9, candidates().get(0).consumed);
+        // The entry does not equal the whole input and the user fixed no
+        // syllable, so it must not take part in composing the sentence.
+        assertTrue(candidates().stream().noneMatch(c -> c.text.contains("你好")));
+    }
+
+    @Test
+    public void personalDictionaryWordsAppearOnlyAfterTheSyllableIsTapped() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Arrays.asList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji"),
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+        decoder.putT9PinyinSyllables("54", "ji");
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+        for (char digit : "244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+
+        assertTrue(candidates().stream().anyMatch(c -> "屐".equals(c.text) && c.consumed == 2));
+        assertTrue(candidates().stream().anyMatch(c -> "屐齿".equals(c.text) && c.consumed == 5));
+    }
+
+    @Test
+    public void personalDictionaryPrefixWordsAreNotOfferedWithoutTappedSyllable() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Arrays.asList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji"),
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+
+        for (char digit : "54244946".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+
+        assertTrue(candidates().stream().noneMatch(c -> c.text.contains("屐")));
+    }
+
+    @Test
+    public void tappedSyllableThatDiffersFromEntryReadingHidesExactEntry() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        decoder.putT9PinyinSyllables("54", "li");
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+
+        assertTrue(candidates().stream().noneMatch(c -> "屐".equals(c.text)));
     }
 
     @Test
