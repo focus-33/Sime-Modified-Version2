@@ -103,10 +103,35 @@ public class SimeService extends InputMethodService
     public void onStartInputView(android.view.inputmethod.EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         if (engine != null) engine.ensureStarted(getApplicationContext());
-        if (kernel != null) {
-            kernel.setPersonalDictionary(
-                    new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
+        refreshPersonalDictionary();
+    }
+
+    /**
+     * Push the current personal dictionary to the input kernel and cancel
+     * what was learned from entries that have been deleted or replaced.
+     */
+    private void refreshPersonalDictionary() {
+        if (kernel == null) return;
+        com.shiyu.sime.ime.data.QuickPhraseStore store =
+                new com.shiyu.sime.ime.data.QuickPhraseStore(this);
+        java.util.List<com.shiyu.sime.ime.data.QuickPhraseStore.Entry> current = store.getEntries();
+        kernel.setPersonalDictionary(current);
+        for (com.shiyu.sime.ime.data.QuickPhraseStore.Entry removed : store.drainRemoved()) {
+            boolean stillThere = false;
+            for (com.shiyu.sime.ime.data.QuickPhraseStore.Entry e : current) {
+                if (e.text.equals(removed.text) && e.pinyin.equals(removed.pinyin)) {
+                    stillThere = true;
+                    break;
+                }
+            }
+            if (!stillThere) kernel.purgePersonalEntry(removed);
         }
+    }
+
+    /** Called after the dictionary was edited, so a deletion takes effect at once. */
+    public static void notifyPersonalDictionaryChanged() {
+        SimeService service = instance;
+        if (service != null) service.refreshPersonalDictionary();
     }
 
     @Override
