@@ -1538,11 +1538,6 @@ public class InputKernel {
                         fixed, at + phrase.length, fixed.length);
                 addComposedPersonalResult(entry, segmented, prefixPinyin,
                         suffixPinyin, digits, consumedInput, output, seenKeys);
-                if (at > 0) {
-                    addComposedPartialPersonalResult(entry, segmented, prefixPinyin,
-                            consumedForLetters(PinyinUtil.countRealChars(prefixPinyin)
-                                    + entry.pinyin.length()), consumedInput, output, seenKeys);
-                }
                 if (output.size() >= PERSONAL_MAX) return;
             }
 
@@ -1560,11 +1555,6 @@ public class InputKernel {
                 String suffixDigits = digits.substring(remainingCode.length());
                 addComposedPersonalResult(entry, segmented, prefixPinyin,
                         "", suffixDigits, consumedInput, output, seenKeys);
-                if (at > 0 && !suffixDigits.isEmpty()) {
-                    addComposedPartialPersonalResult(entry, segmented, prefixPinyin,
-                            consumedForLetters(PinyinUtil.countRealChars(prefixPinyin)
-                                    + entry.pinyin.length()), consumedInput, output, seenKeys);
-                }
                 if (output.size() >= PERSONAL_MAX) return;
             }
         }
@@ -1675,26 +1665,6 @@ public class InputKernel {
         }
     }
 
-    /** "decoded prefix + dictionary word" that stops right after the word. */
-    private void addComposedPartialPersonalResult(QuickPhraseStore.Entry entry,
-            String entryPinyin, String prefixPinyin, int consumedEnd, int consumedInput,
-            List<DecodeResult> output, java.util.Set<String> seenKeys) {
-        if (prefixPinyin.isEmpty() || consumedEnd <= 0 || consumedEnd >= consumedInput) return;
-        int expected = PinyinUtil.countRealChars(prefixPinyin);
-        int added = 0;
-        for (DecodeResult prefix : decoder.decodeSentence(prefixPinyin, 8)) {
-            if (added >= 3 || output.size() >= PERSONAL_MAX) return;
-            if (prefix == null || prefix.text == null || prefix.text.isEmpty()
-                    || prefix.units == null
-                    || PinyinUtil.countRealChars(prefix.units) != expected) continue;
-            String text = prefix.text + entry.text;
-            if (tuning != null && tuning.isBlocked(text)) continue;
-            DecodeResult partial = new DecodeResult(text,
-                    joinUnits(prefix.units, entryPinyin, ""), consumedEnd);
-            if (seenKeys.add(candidateKey(partial))) { output.add(partial); added++; }
-        }
-    }
-
     private void addComposedPersonalResult(QuickPhraseStore.Entry entry, String entryPinyin,
             String prefixPinyin, String suffixPinyin, String suffixDigits,
             int consumedInput, List<DecodeResult> output,
@@ -1795,17 +1765,6 @@ public class InputKernel {
                         if (beforeDigits > 0 && (prefix.consumed != prefixInputLength
                                 || prefix.units == null
                                 || PinyinUtil.countRealChars(prefix.units) != fixedCode.length() + beforeDigits)) continue;
-                        if (beforeDigits > 0 && !suffixDigits.isEmpty()
-                                && prefix.text != null && !prefix.text.isEmpty()) {
-                            int end = consumedForLetters(afterStart);
-                            String text = prefix.text + entry.text;
-                            if (end > 0 && !(tuning != null && tuning.isBlocked(text))) {
-                                DecodeResult partial = new DecodeResult(text,
-                                        joinUnits(prefix.units, segmentPersonalPinyin(entry.pinyin), ""),
-                                        end);
-                                if (seenKeys.add(candidateKey(partial))) output.add(partial);
-                            }
-                        }
                         for (DecodeResult suffix : suffixes) {
                             if (!suffixDigits.isEmpty() && (suffix.consumed != suffixDigits.length()
                                     || suffix.units == null
