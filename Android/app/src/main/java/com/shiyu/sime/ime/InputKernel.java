@@ -1391,12 +1391,8 @@ public class InputKernel {
         }
 
         // Inject personal-dictionary phrases before native LM results so a duplicate
-        // decoder candidate cannot mask the user's own entry or its priority. Search
-        // both the already-confirmed pinyin prefix and the still-undecided T9 digits:
-        // a phrase may begin/end inside the confirmed prefix or cross its boundary.
+        // decoder candidate cannot mask the user's own entry or its priority.
         if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
-            addConfirmedPersonalDictionaryCompositions(start, typedDigits,
-                    consumedInput, personalCandidates, seenKeys);
             addPersonalDictionaryCompositions(start, typedDigits, typedCode,
                     consumedInput, personalCandidates, seenKeys);
         }
@@ -1489,135 +1485,12 @@ public class InputKernel {
             int selected = state.selectedLength();
             if (action.start < selected) continue;
             int index = 0;
-            // action.start points before an automatically inserted separator.
-            // Include that separator when the pick created one, otherwise later
-            // manual syllables are incorrectly attributed to the previous slot.
-            int actionEnd = action.start + (action.leadingSeparator ? 1 : 0);
-            int end = Math.min(actionEnd, state.buffer.length());
+            int end = Math.min(action.start, state.buffer.length());
             for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
             if (index >= syllables.length || !syllables[index].equals(
                     action.pickedLetters.toLowerCase(java.util.Locale.ROOT))) return false;
         }
         return hasManual;
-    }
-
-    /**
-     * Compose personal-dictionary entries that overlap the literal pinyin already
-     * confirmed in the T9 left syllable panel. The previous implementation searched
-     * only at/after fixedCode.length(), which made an entry such as "ji" or "jichi"
-     * invisible as soon as the user manually confirmed that syllable.
-     */
-    private void addConfirmedPersonalDictionaryCompositions(String start, String digits,
-            int consumedInput, List<DecodeResult> output,
-            java.util.Set<String> seenKeys) {
-        if (start == null || start.isEmpty() || personalDictionary.isEmpty()) return;
-        String[] fixed = splitConfirmedPinyin(start);
-        if (fixed.length == 0) return;
-
-        for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (output.size() >= 32) return;
-            if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
-            String segmented = segmentPersonalPinyin(entry.pinyin);
-            String[] phrase = segmented.split("'");
-            if (phrase.length == 0) continue;
-
-            // Case A: the entire dictionary reading is already in the confirmed
-            // prefix. Decode the pinyin on either side and any remaining digits.
-            for (int at = 0; at + phrase.length <= fixed.length; at++) {
-                if (!matchesSyllables(fixed, at, phrase, 0, phrase.length)) continue;
-                String prefixPinyin = joinSyllableRange(fixed, 0, at);
-                String suffixPinyin = joinSyllableRange(
-                        fixed, at + phrase.length, fixed.length);
-                addComposedPersonalResult(entry, segmented, prefixPinyin,
-                        suffixPinyin, digits, consumedInput, output, seenKeys);
-                if (output.size() >= 32) return;
-            }
-
-            // Case B: the dictionary reading starts in the confirmed prefix and
-            // continues into the digit tail (e.g. confirmed "ji" + digits for "chi").
-            for (int at = 0; at < fixed.length; at++) {
-                int fixedCount = fixed.length - at;
-                if (fixedCount >= phrase.length) continue;
-                if (!matchesSyllables(fixed, at, phrase, 0, fixedCount)) continue;
-                String remainingReading = joinSyllableRange(
-                        phrase, fixedCount, phrase.length);
-                String remainingCode = encodeT9(remainingReading.replace("'", ""));
-                if (remainingCode.isEmpty() || !digits.startsWith(remainingCode)) continue;
-                String prefixPinyin = joinSyllableRange(fixed, 0, at);
-                String suffixDigits = digits.substring(remainingCode.length());
-                addComposedPersonalResult(entry, segmented, prefixPinyin,
-                        "", suffixDigits, consumedInput, output, seenKeys);
-                if (output.size() >= 32) return;
-            }
-        }
-    }
-
-    private void addComposedPersonalResult(QuickPhraseStore.Entry entry, String entryPinyin,
-            String prefixPinyin, String suffixPinyin, String suffixDigits,
-            int consumedInput, List<DecodeResult> output,
-            java.util.Set<String> seenKeys) {
-        DecodeResult[] prefixes = prefixPinyin.isEmpty()
-                ? new DecodeResult[]{new DecodeResult("", "", 0)}
-                : decoder.decodeSentence(prefixPinyin, 8);
-        DecodeResult[] suffixes;
-        if (suffixPinyin.isEmpty() && suffixDigits.isEmpty()) {
-            suffixes = new DecodeResult[]{new DecodeResult("", "", 0)};
-        } else if (!suffixDigits.isEmpty()) {
-            suffixes = decoder.decodeNumSentence(suffixPinyin, suffixDigits, 8);
-        } else {
-            suffixes = decoder.decodeSentence(suffixPinyin, 8);
-        }
-
-        int expectedPrefixLetters = PinyinUtil.countRealChars(prefixPinyin);
-        int expectedSuffixLetters = PinyinUtil.countRealChars(suffixPinyin)
-                + suffixDigits.length();
-        for (DecodeResult prefix : prefixes) {
-            if (expectedPrefixLetters > 0 && (prefix == null || prefix.text == null
-                    || prefix.text.isEmpty() || prefix.units == null
-                    || PinyinUtil.countRealChars(prefix.units) != expectedPrefixLetters)) continue;
-            for (DecodeResult suffix : suffixes) {
-                if (expectedSuffixLetters > 0 && (suffix == null || suffix.text == null
-                        || suffix.text.isEmpty() || suffix.units == null
-                        || PinyinUtil.countRealChars(suffix.units) != expectedSuffixLetters)) continue;
-                String text = (prefix.text == null ? "" : prefix.text) + entry.text
-                        + (suffix.text == null ? "" : suffix.text);
-                if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
-                String units = joinUnits(prefix.units, entryPinyin, suffix.units);
-                DecodeResult composed = new DecodeResult(text, units, consumedInput);
-                if (seenKeys.add(candidateKey(composed))) output.add(composed);
-                if (output.size() >= 32) return;
-            }
-        }
-    }
-
-    private static String[] splitConfirmedPinyin(String pinyin) {
-        if (pinyin == null || pinyin.isEmpty()) return new String[0];
-        String[] explicit = pinyin.split("'", -1);
-        for (String part : explicit) if (part.isEmpty()) {
-            return segmentPersonalPinyin(pinyin).split("'");
-        }
-        return explicit;
-    }
-
-    private static boolean matchesSyllables(String[] input, int inputStart,
-            String[] expected, int expectedStart, int count) {
-        if (inputStart < 0 || expectedStart < 0 || count < 0
-                || inputStart + count > input.length
-                || expectedStart + count > expected.length) return false;
-        for (int i = 0; i < count; i++) {
-            if (!input[inputStart + i].equalsIgnoreCase(expected[expectedStart + i])) return false;
-        }
-        return true;
-    }
-
-    private static String joinSyllableRange(String[] syllables, int start, int end) {
-        if (syllables == null || start >= end) return "";
-        StringBuilder result = new StringBuilder();
-        for (int i = start; i < end; i++) {
-            if (result.length() > 0) result.append('\'');
-            result.append(syllables[i]);
-        }
-        return result.toString();
     }
 
     private void addPersonalDictionaryCompositions(String start, String digits,
