@@ -154,6 +154,31 @@ public final class CandidateTuning {
         if (text != null && blocked.remove(text)) save();
     }
 
+    /**
+     * Drop ordering rules (not the block list) that mention a candidate built
+     * from a deleted personal-dictionary entry. Ids are "pinyin|text".
+     */
+    public synchronized void removeRulesInvolving(String entryText, String entryPinyin) {
+        boolean changed = false;
+        for (int i = ops.size() - 1; i >= 0; i--) {
+            String[] o = ops.get(i);
+            if (idInvolves(o[1], entryText, entryPinyin)
+                    || idInvolves(o[2], entryText, entryPinyin)) {
+                ops.remove(i);
+                changed = true;
+            }
+        }
+        if (changed) save();
+    }
+
+    private static boolean idInvolves(String id, String entryText, String entryPinyin) {
+        if (id == null) return false;
+        int bar = id.indexOf('|');
+        if (bar < 0) return false;
+        return PersonalEntryMatcher.involves(id.substring(bar + 1), id.substring(0, bar),
+                entryText, entryPinyin);
+    }
+
     public synchronized void clear() {
         ops.clear();
         blocked.clear();
