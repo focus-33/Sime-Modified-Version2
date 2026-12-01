@@ -175,32 +175,31 @@ public class T9KeyboardView extends KeyboardView {
      * 换行 key uses the static clickAction (always {@link SimeKey#enter()})
      * — only its label flips between 换行 / 确定.
      */
-    private void installDualStateHandlers() {
-        KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
-        if (topLeft != null) {
-            topLeft.setLongPressDelayMs(250L);
-            topLeft.setListener((def, action) -> {
-                if (action == KeyView.KeyAction.LONG_PRESS) {
-                    if (active) {
-                        // While composing pinyin, the 1 key selects candidate 1
-                        // for 以词定字 instead of toggling the letter case.
-                        emit(SimeKey.wordToCharCandidate('1'));
-                    } else {
-                        shiftLocked = !shiftLocked;
-                        refreshDualStateKeys();
-                    }
-                    return;
-                }
-                if (action != KeyView.KeyAction.CLICK) return;
+private void installDualStateHandlers() {
+    KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
+    if (topLeft != null) {
+        topLeft.setLongPressDelayMs(250L);
+        topLeft.setListener((def, action) -> {
+            if (action == KeyView.KeyAction.LONG_PRESS) {
                 if (active) {
-                    emit(SimeKey.separator());
-                } else {
-                    // Short press keeps the original 1-key punctuation picker.
-                    emit(SimeKey.numPunctuation());
+                    // While composing pinyin, long-press 1 selects candidate 1.
+                    emit(SimeKey.wordToCharCandidate('1'));
                 }
-            });
-        }
+                // When idle, long-press 1 does nothing.
+                return;
+            }
+
+            if (action != KeyView.KeyAction.CLICK) return;
+
+            if (active) {
+                emit(SimeKey.separator());
+            } else {
+                // Short press keeps the original 1-key punctuation picker.
+                emit(SimeKey.numPunctuation());
+            }
+        });
     }
+}
 
     private void installDirectLetterGestures() {
         for (char digit = '2'; digit <= '9'; digit++) {
@@ -251,8 +250,7 @@ public class T9KeyboardView extends KeyboardView {
                     dismissLetterPopup();
                     if (!cancelled && !activeLetters.isEmpty()) {
                         char letter = activeLetters.charAt(selectedLetterIndex);
-                        emit(SimeKey.directLetter(shiftLocked
-                                ? Character.toUpperCase(letter) : letter));
+                        emit(SimeKey.directLetter(Character.toUpperCase(letter)));
                     }
                     activeLetterKey = null;
                     activeLetters = "";
@@ -335,7 +333,7 @@ public class T9KeyboardView extends KeyboardView {
 
     private void updateLetterPreview() {
         if (letterPopupView != null) {
-            letterPopupView.setLetters(activeLetters, selectedLetterIndex, shiftLocked);
+            letterPopupView.setLetters(activeLetters, selectedLetterIndex, true);
         }
     }
 
