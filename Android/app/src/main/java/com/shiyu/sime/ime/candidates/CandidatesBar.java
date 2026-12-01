@@ -438,7 +438,7 @@ public class CandidatesBar extends FrameLayout {
                 candidateContainer.setGravity(Gravity.CENTER_VERTICAL);
                 populateCandidates(candidates, /*englishStyle=*/true,
                         hasEnglishInput ? snap.englishBuffer : null,
-                        MAX_STRIP_CANDIDATES);
+                        MAX_STRIP_CANDIDATES, -1);
             } else {
                 preeditView.setVisibility(VISIBLE);
                 preeditView.setText(stateActive ? buildPreedit(snap, state) : "");
@@ -447,7 +447,8 @@ public class CandidatesBar extends FrameLayout {
                 populateCandidates(candidates, /*englishStyle=*/false, null,
                         isSingleT9Syllable(snap)
                                 ? MAX_SINGLE_SYLLABLE_CANDIDATES
-                                : MAX_STRIP_CANDIDATES);
+                                : MAX_STRIP_CANDIDATES,
+                        snap.wordToCharCandidateIndex);
             }
         } else {
             showIdle();
@@ -636,7 +637,8 @@ public class CandidatesBar extends FrameLayout {
     private void populateCandidates(List<DecodeResult> candidates,
                                     boolean englishStyle,
                                     String englishBuffer,
-                                    int stripLimit) {
+                                    int stripLimit,
+                                    int selectedCandidateIndex) {
         boolean hasBufferCell = englishStyle && englishBuffer != null
                 && !englishBuffer.isEmpty();
         int candCount = candidates == null
@@ -754,7 +756,8 @@ public class CandidatesBar extends FrameLayout {
                         tv.setTextColor(theme.candidateText);
                         tv.setTypeface(null, Typeface.NORMAL);
                     } else {
-                        if (candIdx == 0) {
+                        if (candIdx == selectedCandidateIndex ||
+                                (selectedCandidateIndex < 0 && candIdx == 0)) {
                             tv.setTextColor(theme.candidateHighlight);
                             tv.setTypeface(null, Typeface.BOLD);
                         } else {

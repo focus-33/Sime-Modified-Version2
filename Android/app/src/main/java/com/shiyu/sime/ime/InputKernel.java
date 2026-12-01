@@ -83,19 +83,30 @@ public class InputKernel {
          *  punctuation picker. Treated by the UI like prediction mode
          *  (right-edge button becomes "×" to dismiss). */
         public final boolean inPunctuationPicker;
+        /** Candidate temporarily selected by the 250ms T9 以词定字 gesture; -1 when inactive. */
+        public final int wordToCharCandidateIndex;
 
         public Snapshot(InputState state, List<DecodeResult> candidates,
                  List<PinyinAlt> pinyinAlts, String topUnits,
                  KeyboardMode mode, ChineseLayout chineseLayout,
                  String englishBuffer) {
             this(state, candidates, pinyinAlts, topUnits, mode,
-                    chineseLayout, englishBuffer, false);
+                    chineseLayout, englishBuffer, false, -1);
         }
 
         public Snapshot(InputState state, List<DecodeResult> candidates,
                  List<PinyinAlt> pinyinAlts, String topUnits,
                  KeyboardMode mode, ChineseLayout chineseLayout,
                  String englishBuffer, boolean inPunctuationPicker) {
+            this(state, candidates, pinyinAlts, topUnits, mode, chineseLayout,
+                    englishBuffer, inPunctuationPicker, -1);
+        }
+
+        public Snapshot(InputState state, List<DecodeResult> candidates,
+                 List<PinyinAlt> pinyinAlts, String topUnits,
+                 KeyboardMode mode, ChineseLayout chineseLayout,
+                 String englishBuffer, boolean inPunctuationPicker,
+                 int wordToCharCandidateIndex) {
             this.state = state;
             this.candidates = candidates;
             this.pinyinAlts = pinyinAlts;
@@ -104,6 +115,7 @@ public class InputKernel {
             this.chineseLayout = chineseLayout;
             this.englishBuffer = englishBuffer;
             this.inPunctuationPicker = inPunctuationPicker;
+            this.wordToCharCandidateIndex = wordToCharCandidateIndex;
         }
     }
 
@@ -229,6 +241,7 @@ public class InputKernel {
     private boolean inWordToCharMode = false;
     private boolean choosingWordToCharCharacter = false;
     private String wordToCharPhrase = "";
+    private int wordToCharCandidateIndex = -1;
 
     /** Punctuation shown by the T9 "1 key" picker, in display order. */
     private static final String[] T9_NUM_PUNCTUATION = {
@@ -610,6 +623,7 @@ public class InputKernel {
             inWordToCharMode = false;
             choosingWordToCharCharacter = false;
             wordToCharPhrase = "";
+            wordToCharCandidateIndex = -1;
         }
         if (key.type != KeyType.LETTER && key.type != KeyType.DIGIT
                 && key.type != KeyType.SEPARATOR) {
@@ -1078,6 +1092,7 @@ public class InputKernel {
         inWordToCharMode = true;
         choosingWordToCharCharacter = true;
         wordToCharPhrase = phrase;
+        wordToCharCandidateIndex = candidateIndex;
         publish();
     }
 
@@ -1092,6 +1107,7 @@ public class InputKernel {
         inWordToCharMode = false;
         choosingWordToCharCharacter = false;
         wordToCharPhrase = "";
+        wordToCharCandidateIndex = -1;
         resetInput();
         candidates = Collections.emptyList();
         fireCommitText(selected);
@@ -1720,6 +1736,7 @@ public class InputKernel {
         inWordToCharMode = false;
         choosingWordToCharCharacter = false;
         wordToCharPhrase = "";
+        wordToCharCandidateIndex = -1;
     }
 
     // ===== English completion =====
@@ -1781,6 +1798,7 @@ public class InputKernel {
         inWordToCharMode = false;
         choosingWordToCharCharacter = false;
         wordToCharPhrase = "";
+        wordToCharCandidateIndex = -1;
         returnToT9ChineseAfterSymbol = false;
         englishBuffer.setLength(0);
         previousCommitEndsWithAsciiWord = false;
@@ -1796,7 +1814,8 @@ public class InputKernel {
                 mode,
                 chineseLayout,
                 englishBuffer.toString(),
-                inPunctuationPicker);
+                inPunctuationPicker,
+                wordToCharCandidateIndex);
         mainRunner.post(() -> {
             if (observer != null) observer.onStateChanged(snap);
         });
