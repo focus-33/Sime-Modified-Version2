@@ -71,6 +71,7 @@ public class T9KeyboardView extends KeyboardView {
     private boolean active = false;
     private List<InputKernel.PinyinAlt> pinyinAlts = java.util.Collections.emptyList();
     private String firstDigitLetters = "";
+    private boolean shiftLocked;
     private KeyView activeLetterKey;
     private String activeLetters = "";
     private int selectedLetterIndex = 1;
@@ -177,7 +178,19 @@ public class T9KeyboardView extends KeyboardView {
     private void installDualStateHandlers() {
         KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
         if (topLeft != null) {
+            topLeft.setLongPressDelayMs(250L);
             topLeft.setListener((def, action) -> {
+                if (action == KeyView.KeyAction.LONG_PRESS) {
+                    if (active) {
+                        // While composing pinyin, the 1 key selects candidate 1
+                        // for 以词定字 instead of toggling the letter case.
+                        emit(SimeKey.wordToCharCandidate('1'));
+                    } else {
+                        shiftLocked = !shiftLocked;
+                        refreshDualStateKeys();
+                    }
+                    return;
+                }
                 if (action != KeyView.KeyAction.CLICK) return;
                 if (active) {
                     emit(SimeKey.separator());
@@ -194,8 +207,15 @@ public class T9KeyboardView extends KeyboardView {
             final char keyDigit = digit;
             KeyView key = mainGrid.findKeyById("t9.digit." + keyDigit);
             if (key == null) continue;
+            key.setLongPressDelayMs(250L);
             key.setListener((def, action) -> {
                 if (action == KeyView.KeyAction.LONG_PRESS) {
+                    if (active) {
+                        // During pinyin composition, the same press gesture
+                        // selects candidate 2-9; it must not open letter mode.
+                        emit(SimeKey.wordToCharCandidate(keyDigit));
+                        return;
+                    }
                     activeLetterKey = key;
                     activeLetterDigit = keyDigit;
                     activeLetters = lettersForDigit(keyDigit);
@@ -231,7 +251,8 @@ public class T9KeyboardView extends KeyboardView {
                     dismissLetterPopup();
                     if (!cancelled && !activeLetters.isEmpty()) {
                         char letter = activeLetters.charAt(selectedLetterIndex);
-                        emit(SimeKey.directLetter(Character.toUpperCase(letter)));
+                        emit(SimeKey.directLetter(shiftLocked
+                                ? Character.toUpperCase(letter) : letter));
                     }
                     activeLetterKey = null;
                     activeLetters = "";
@@ -314,7 +335,7 @@ public class T9KeyboardView extends KeyboardView {
 
     private void updateLetterPreview() {
         if (letterPopupView != null) {
-            letterPopupView.setLetters(activeLetters, selectedLetterIndex, true);
+            letterPopupView.setLetters(activeLetters, selectedLetterIndex, shiftLocked);
         }
     }
 
@@ -343,9 +364,6 @@ public class T9KeyboardView extends KeyboardView {
     private final class LetterPopupView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final RectF selectedRect = new RectF();
-        private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
-        private final char[] drawChar = new char[1];
         private String letters = "";
         private int selected = 1;
         private boolean uppercase;
@@ -397,22 +415,20 @@ public class T9KeyboardView extends KeyboardView {
         private void drawLetterCell(Canvas canvas, int index, float left,
                                     float top, float width, float height) {
             if (index == selected) {
-                selectedRect.set(left + dp(2), top + dp(2),
+                RectF selectedRect = new RectF(left + dp(2), top + dp(2),
                         left + width - dp(2), top + height - dp(2));
                 paint.setColor(theme.accentColor);
                 canvas.drawRoundRect(selectedRect, dp(7), dp(7), paint);
             }
             char c = letters.charAt(index);
             if (uppercase) c = Character.toUpperCase(c);
-            drawChar[0] = c;
             paint.setColor(index == selected ? android.graphics.Color.WHITE : theme.keyText);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTextSize(dp(23));
             paint.setTypeface(index == selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            paint.getFontMetrics(fontMetrics);
-            float baseline = top + height / 2f
-                    - (fontMetrics.ascent + fontMetrics.descent) / 2f;
-            canvas.drawText(drawChar, 0, 1, left + width / 2f, baseline, paint);
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float baseline = top + height / 2f - (fm.ascent + fm.descent) / 2f;
+            canvas.drawText(String.valueOf(c), left + width / 2f, baseline, paint);
         }
     }
 
@@ -420,8 +436,8 @@ public class T9KeyboardView extends KeyboardView {
         if (mainGrid == null) return;
         KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
         if (topLeft != null) {
-            topLeft.setLabel(active ? "分词" : "@#");
-            topLeft.setHighlighted(false);
+            topLeft.setLabel(shiftLocked ? "大写" : (active ? "分词" : "@#"));
+            topLeft.setHighlighted(shiftLocked);
         }
         KeyView enter = rightCol.findKeyById(T9Layout.ID_ENTER);
         if (enter != null) enter.setLabel(active ? "确定" : "换行");

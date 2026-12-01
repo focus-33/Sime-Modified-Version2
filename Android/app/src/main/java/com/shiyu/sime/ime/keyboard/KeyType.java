@@ -10,6 +10,8 @@ public enum KeyType {
     DIRECT_LETTER,
     /** A T9 digit key 2-9. */
     DIGIT,
+    /** A T9 1-9 press-hold selecting the corresponding candidate for 以词定字. */
+    WORD_TO_CHAR_CANDIDATE,
     /** The pinyin separator key `'` or T9 `分词`. */
     SEPARATOR,
     /** Space bar. */

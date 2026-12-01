@@ -70,6 +70,7 @@ public class KeyView extends View {
     // Step 5: long-press / repeat timing constants. Values borrowed from
     // typical IMEs (yuyansdk uses similar numbers).
     private static final long LONG_PRESS_DELAY_MS = 300L;
+    private long longPressDelayMs = LONG_PRESS_DELAY_MS;
     private static final long REPEAT_START_DELAY_MS = 400L;
     private static final long REPEAT_INTERVAL_MS = 50L;
 
@@ -135,6 +136,11 @@ public class KeyView extends View {
     }
 
     public void setListener(OnKeyAction l) { this.listener = l; }
+
+    /** Override the long-press trigger delay for this key only. */
+    public void setLongPressDelayMs(long delayMs) {
+        this.longPressDelayMs = Math.max(1L, delayMs);
+    }
     public void setTouchSequenceListener(TouchSequenceListener l) {
         this.touchSequenceListener = l;
     }
@@ -291,7 +297,7 @@ public class KeyView extends View {
                     }
                     postDelayed(repeatRunnable, REPEAT_START_DELAY_MS);
                 } else if (def.longPressAction != null) {
-                    postDelayed(longPressRunnable, LONG_PRESS_DELAY_MS);
+                    postDelayed(longPressRunnable, longPressDelayMs);
                 }
                 return true;
             case MotionEvent.ACTION_MOVE:

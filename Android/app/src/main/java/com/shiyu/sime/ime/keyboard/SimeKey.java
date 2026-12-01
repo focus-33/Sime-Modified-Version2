@@ -27,6 +27,9 @@ public final class SimeKey {
     public static SimeKey letter(char c)     { return new SimeKey(KeyType.LETTER, c, null); }
     public static SimeKey directLetter(char c) { return new SimeKey(KeyType.DIRECT_LETTER, c, null); }
     public static SimeKey digit(char c)      { return new SimeKey(KeyType.DIGIT, c, null); }
+    public static SimeKey wordToCharCandidate(char digit) {
+        return new SimeKey(KeyType.WORD_TO_CHAR_CANDIDATE, digit, null);
+    }
     public static SimeKey separator()        { return new SimeKey(KeyType.SEPARATOR, '\'', null); }
     public static SimeKey space()            { return new SimeKey(KeyType.SPACE, ' ', null); }
     public static SimeKey enter()            { return new SimeKey(KeyType.ENTER, '\n', null); }

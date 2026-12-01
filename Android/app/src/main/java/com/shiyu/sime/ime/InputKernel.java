@@ -584,30 +584,27 @@ public class InputKernel {
     }
 
     private void onKeyInternal(SimeKey key) {
+        if (key.type == KeyType.WORD_TO_CHAR_CANDIDATE) {
+            // The 250ms press gesture is only used to choose the phrase.
+            // Once a phrase is selected, further holds cannot replace it.
+            if (!inWordToCharMode && key.ch >= '1' && key.ch <= '9') {
+                selectWordToCharCandidate(key.ch - '1');
+            }
+            return;
+        }
         if (inWordToCharMode) {
-            if (!choosingWordToCharCharacter) {
-                // Stage 1: keys 1–9 select a candidate (1 is represented by SEPARATOR).
-                if (key.type == KeyType.SEPARATOR) {
-                    selectWordToCharCandidate(0);
-                    return;
-                }
-                if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '9') {
-                    selectWordToCharCandidate(key.ch - '1');
-                    return;
-                }
-            } else {
-                // Stage 2: keys 1–4 select a character from the chosen phrase.
-                if (key.type == KeyType.SEPARATOR) {
-                    pickWordCharacter(0);
-                    return;
-                }
-                if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '4') {
-                    pickWordCharacter(key.ch - '1');
-                    return;
-                }
-                if (key.type == KeyType.DIGIT && key.ch >= '5' && key.ch <= '9') {
-                    return; // Unsupported character index; keep the second stage active.
-                }
+            // Stage 2: ordinary short taps 1–4 select a character from
+            // the phrase selected by the preceding 1–9 press gesture.
+            if (key.type == KeyType.SEPARATOR) {
+                pickWordCharacter(0);
+                return;
+            }
+            if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '4') {
+                pickWordCharacter(key.ch - '1');
+                return;
+            }
+            if (key.type == KeyType.DIGIT && key.ch >= '5' && key.ch <= '9') {
+                return; // Unsupported character index; keep the second stage active.
             }
             // Non-selection keys leave the mode and continue with normal handling.
             inWordToCharMode = false;
@@ -630,6 +627,7 @@ public class InputKernel {
             case LETTER:          handleLetter(key.ch); break;
             case DIRECT_LETTER:   fireCommitText(String.valueOf(key.ch)); break;
             case DIGIT:           handleDigit(key.ch); break;
+            case WORD_TO_CHAR_CANDIDATE: break; // handled before normal dispatch
             case SEPARATOR:       handleSeparator(); break;
             case SPACE:           handleSpace(); break;
             case ENTER:           handleEnter(); break;
@@ -779,9 +777,6 @@ public class InputKernel {
         }
         // Mirror Linux sime.cc L493: only respond when buffer is non-empty.
         if (state.buffer.isEmpty()) return;
-        // On T9, a short tap of 1 enters phrase-to-character mode when the
-        // current top candidate is a complete 2–4 character phrase.
-        if (chineseLayout == ChineseLayout.T9 && tryEnterWordToCharMode()) return;
         // Collapse consecutive separators — two '\'' in a row would just
         // grow the decoder net without changing any segmentation.
         if (state.buffer.charAt(state.buffer.length() - 1) == '\'') return;
@@ -1064,25 +1059,14 @@ public class InputKernel {
         });
     }
 
-    private boolean tryEnterWordToCharMode() {
-        if (mode != KeyboardMode.CHINESE || state.predicting || inPunctuationPicker
-                || !state.selections.isEmpty() || candidates.isEmpty()) return false;
-        DecodeResult top = candidates.get(0);
-        if (top == null || top.text == null || top.consumed < state.buffer.length()) {
-            return false;
-        }
-        int count = top.text.codePointCount(0, top.text.length());
-        if (count < 2 || count > 4) return false;
-        inWordToCharMode = true;
-        choosingWordToCharCharacter = false;
-        wordToCharPhrase = "";
-        publish();
-        return true;
-    }
-
-    /** Stage 1: choose one of the first nine candidates as the target phrase. */
+    /**
+     * A 250ms press-hold on T9 key 1–9 selects that numbered candidate
+     * directly, then enters the character-selection stage.
+     */
     private void selectWordToCharCandidate(int candidateIndex) {
-        if (!inWordToCharMode || choosingWordToCharCharacter
+        if (mode != KeyboardMode.CHINESE || chineseLayout != ChineseLayout.T9
+                || state.predicting || inPunctuationPicker || inWordToCharMode
+                || !state.selections.isEmpty() || candidates.isEmpty()
                 || candidateIndex < 0 || candidateIndex >= candidates.size()) return;
         DecodeResult candidate = candidates.get(candidateIndex);
         if (candidate == null || candidate.text == null
@@ -1091,8 +1075,9 @@ public class InputKernel {
         if (phrase == null || phrase.isEmpty()) return;
         int count = phrase.codePointCount(0, phrase.length());
         if (count < 2 || count > 4) return;
-        wordToCharPhrase = phrase;
+        inWordToCharMode = true;
         choosingWordToCharCharacter = true;
+        wordToCharPhrase = phrase;
         publish();
     }
 

@@ -816,6 +816,37 @@ public class InputKernelTest {
     }
 
     @Test
+    public void wordToCharPressSelectsNumberedCandidateThenCharacter() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putNumSentence("", "64",
+                r("你好", "nihao", 2),
+                r("你们", "nimen", 2));
+        kernel.onKey(SimeKey.digit('6'));
+        kernel.onKey(SimeKey.digit('4'));
+
+        // A 1–9 press-hold chooses that candidate directly; there is no
+        // intermediate mode in which another key must choose the phrase.
+        kernel.onKey(SimeKey.wordToCharCandidate('2'));
+        assertTrue(listener.committed.isEmpty());
+
+        // The next short tap 1–4 selects the character position.
+        kernel.onKey(SimeKey.digit('2'));
+        assertEquals(Collections.singletonList("们"), listener.committed);
+        assertEquals("", state().buffer);
+    }
+
+    @Test
+    public void shortOneKeyNoLongerEntersWordToCharMode() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putNumSentence("", "64", r("你好", "nihao", 2));
+        kernel.onKey(SimeKey.digit('6'));
+        kernel.onKey(SimeKey.digit('4'));
+        kernel.onKey(SimeKey.separator());
+        assertEquals("64'", state().buffer);
+        assertTrue(listener.committed.isEmpty());
+    }
+
+    @Test
     public void pinyinAltsRejectTailExpansionBeyondBuffer() {
         // Tail-expanded entries (a syllable longer than the available
         // remaining digits) cannot be picked because applyLetterPick
