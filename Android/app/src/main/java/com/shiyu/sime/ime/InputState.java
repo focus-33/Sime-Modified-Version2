@@ -178,6 +178,16 @@ public final class InputState {
      * @param fallback {@code true} for FALLBACK_PICK, {@code false} for PINYIN_PICK
      */
     public void applyLetterPick(String digits, String letters, boolean fallback) {
+        applyLetterPick(digits, letters, fallback, false);
+    }
+
+    /** Apply a syllable selected explicitly from the T9 left-side alternatives. */
+    public void applyManualPinyinPick(String digits, String letters) {
+        applyLetterPick(digits, letters, false, true);
+    }
+
+    private void applyLetterPick(String digits, String letters, boolean fallback,
+                                 boolean manualPinyin) {
         int start = lettersEnd;
         int end = start + digits.length();
         if (end > buffer.length()) {
@@ -198,7 +208,9 @@ public final class InputState {
         if (cursor < lettersEnd) cursor = lettersEnd;
         InputAction a = fallback
                 ? InputAction.fallbackPick(start, digits, letters, leadingSep)
-                : InputAction.pinyinPick(start, digits, letters, leadingSep);
+                : (manualPinyin
+                    ? InputAction.manualPinyinPick(start, digits, letters, leadingSep)
+                    : InputAction.pinyinPick(start, digits, letters, leadingSep));
         undoStack.push(a);
     }
 

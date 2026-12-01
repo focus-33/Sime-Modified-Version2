@@ -898,6 +898,41 @@ public class InputKernelTest {
     }
 
     @Test
+    public void personalDictionaryPhraseCanComposeInsideLongT9Input() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("你好", "nihao")));
+        decoder.putNumSentence("", "32", r("大", "da", 2));
+        decoder.putNumSentence("", "43", r("个", "ge", 2));
+
+        for (char digit : "326442643".toCharArray()) {
+            kernel.onKey(SimeKey.digit(digit));
+        }
+
+        assertFalse(candidates().isEmpty());
+        assertEquals("大你好个", candidates().get(0).text);
+        assertEquals(9, candidates().get(0).consumed);
+    }
+
+    @Test
+    public void manuallyConfirmedSyllableCandidatesRankBeforeOrdinaryDecoderResults() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putNumSentence("", "64426", r("你好", "ni'hao", 5));
+        decoder.putNumSentence("ni", "426",
+                r("拟额", "na'e", 5), r("你饿", "ni'e", 5),
+                r("你阿", "ni'a", 5));
+
+        for (char digit : "64426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertFalse(pinyinAlts().isEmpty());
+        kernel.onPinyinAltPick(0);
+
+        assertEquals("ni", state().buffer.substring(0, state().lettersEnd));
+        assertEquals("你饿", candidates().get(0).text);
+        assertEquals("你阿", candidates().get(1).text);
+        assertEquals("拟额", candidates().get(2).text);
+    }
+
+    @Test
     public void personalDictionaryPhraseIsFirstCandidateOnFullKeyboard() {
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("人工智能", "ren gong zhi neng")));

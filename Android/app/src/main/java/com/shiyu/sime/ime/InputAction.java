@@ -15,6 +15,8 @@ public final class InputAction {
     public enum Type {
         /** User picked a pinyin candidate from the T9 left strip. */
         PINYIN_PICK,
+        /** User explicitly confirmed a syllable in the T9 left-side syllable panel. */
+        MANUAL_PINYIN_PICK,
         /** User picked a fallback letter (e.g. `q` for digit `7`). */
         FALLBACK_PICK,
         /** User picked a hanzi candidate from the candidates bar. */
@@ -67,6 +69,12 @@ public final class InputAction {
                 leadingSeparator, null, null, 0, 0);
     }
 
+    public static InputAction manualPinyinPick(int start, String digits, String letters,
+                                                boolean leadingSeparator) {
+        return new InputAction(Type.MANUAL_PINYIN_PICK, start, digits, letters,
+                leadingSeparator, null, null, 0, 0);
+    }
+
     public static InputAction fallbackPick(int start, String digits, String letters,
                                             boolean leadingSeparator) {
         return new InputAction(Type.FALLBACK_PICK, start, digits, letters,
@@ -86,6 +94,7 @@ public final class InputAction {
     public void revert(InputState s) {
         switch (type) {
             case PINYIN_PICK:
+            case MANUAL_PINYIN_PICK:
             case FALLBACK_PICK: {
                 // Replacement spans `start` .. `start + sep + letters`.
                 // Restore the original digit substring and roll lettersEnd

@@ -107,6 +107,7 @@ public final class LearnedSentenceStore {
         StringBuilder restored = new StringBuilder(state.buffer);
         for (InputAction action : state.undoStack) {
             if (action.type != InputAction.Type.PINYIN_PICK
+                    && action.type != InputAction.Type.MANUAL_PINYIN_PICK
                     && action.type != InputAction.Type.FALLBACK_PICK) continue;
             int start = action.start;
             int end = start + (action.leadingSeparator ? 1 : 0)

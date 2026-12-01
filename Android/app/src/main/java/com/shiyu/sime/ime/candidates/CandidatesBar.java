@@ -43,7 +43,7 @@ public class CandidatesBar extends FrameLayout {
      */
     private static final int MAX_STRIP_CANDIDATES = 24;
     /** Longer tail for a single T9 syllable, where users often need rare chars. */
-    private static final int MAX_SINGLE_SYLLABLE_CANDIDATES = 48;
+    private static final int MAX_SINGLE_SYLLABLE_CANDIDATES = 96;
 
     /**
      * Single listener for all bar events. Default no-op methods so each

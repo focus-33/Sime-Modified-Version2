@@ -1053,7 +1053,7 @@ public class InputKernel {
             int end = Math.min(start + alt.digitCount, state.buffer.length());
             if (end <= start) return;
             String digits = state.buffer.substring(start, end);
-            state.applyLetterPick(digits, alt.letters, false);
+            state.applyManualPinyinPick(digits, alt.letters);
             redecodeAndPublish();
         });
     }
@@ -1291,6 +1291,13 @@ public class InputKernel {
             for (int id : ids) key.append(id).append(',');
             key.append(';');
         }
+        // Identical visible buffers can arise from an ordinary pinyin pick or
+        // an explicit left-panel confirmation; their candidate priority differs.
+        for (InputAction action : state.undoStack) {
+            if (action.type != InputAction.Type.MANUAL_PINYIN_PICK) continue;
+            key.append("manual:").append(action.start).append(':');
+            appendCachePart(key, action.pickedLetters);
+        }
         return key.toString();
     }
 
@@ -1345,12 +1352,12 @@ public class InputKernel {
             raw = new DecodeResult[0];
         }
 
-        List<DecodeResult> out = new ArrayList<>(raw.length + 4);
+        List<DecodeResult> learnedCandidates = new ArrayList<>();
+        List<DecodeResult> manualCandidates = new ArrayList<>();
+        List<DecodeResult> personalCandidates = new ArrayList<>();
+        List<DecodeResult> decoded = new ArrayList<>(raw.length);
         java.util.HashSet<String> seenKeys = new java.util.HashSet<>();
-        DecodeResult topCandidate = null;
 
-        // Learned complete sentences and personal-dictionary matches are
-        // prepended so the user's own confirmed choices take priority.
         String typedLetters = state.buffer.substring(
                 Math.min(sel, state.lettersEnd), state.lettersEnd).replace("'", "");
         String typedDigits = state.buffer.substring(
@@ -1358,67 +1365,77 @@ public class InputKernel {
         String typedCode = chineseLayout == ChineseLayout.T9
                 ? encodeT9(typedLetters) + typedDigits
                 : typedLetters + typedDigits;
-        if (!typedCode.isEmpty()) {
-            int consumedInput = state.buffer.length() - sel;
-            if (!privateField && learnedSentenceStore != null) {
-                String layoutId = learnedLayoutId();
-                for (LearnedSentenceStore.Entry entry :
-                        learnedSentenceStore.find(layoutId, typedCode.toLowerCase())) {
-                    if (tuning != null && tuning.isBlocked(entry.text)) continue;
-                    DecodeResult learned = new DecodeResult(
-                            entry.text, entry.pinyin, consumedInput);
-                    String learnedKey = learned.text + "\u0001" + learned.consumed;
-                    if (seenKeys.add(learnedKey)) {
-                        out.add(learned);
-                        if (topCandidate == null) topCandidate = learned;
-                    }
-                }
-            }
-            for (QuickPhraseStore.Entry entry : personalDictionary) {
-                // Entries store pinyin letters. On the nine-key the typed
-                // code is digits, so compare against the entry's key
-                // digits; on the full keyboard compare the letters.
-                String entryCode = chineseLayout == ChineseLayout.T9
-                        ? encodeT9(entry.pinyin) : entry.pinyin;
-                if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
-                DecodeResult custom = new DecodeResult(
-                        entry.text, entry.pinyin, consumedInput);
-                String customKey = custom.text + "\u0001" + custom.consumed;
-                if (seenKeys.add(customKey)) {
-                    out.add(custom);
-                    if (topCandidate == null) topCandidate = custom;
-                }
+        int consumedInput = state.buffer.length() - sel;
+
+        // Previously confirmed complete sentences retain the highest user-memory priority.
+        if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
+            String layoutId = learnedLayoutId();
+            for (LearnedSentenceStore.Entry entry :
+                    learnedSentenceStore.find(layoutId, typedCode.toLowerCase())) {
+                if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
+                String key = candidateKey(learned);
+                if (seenKeys.add(key)) learnedCandidates.add(learned);
             }
         }
 
-        // Keep decoder results separate from the exact-sentence and personal-
-        // dictionary candidates above. Contextual learning is allowed to
-        // reorder only native decoder results; it must never displace an exact
-        // sentence that the user previously confirmed and that the sentence
-        // memory deliberately prepended at score 0.
-        List<DecodeResult> decoded = new ArrayList<>(raw.length);
+        // Inject personal-dictionary phrases before native LM results so a duplicate
+        // decoder candidate cannot mask the user's own entry or its priority.
+        if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
+            addPersonalDictionaryCompositions(start, typedDigits, typedCode,
+                    consumedInput, personalCandidates, seenKeys);
+        }
+        if (!typedCode.isEmpty()) {
+            for (QuickPhraseStore.Entry entry : personalDictionary) {
+                String entryCode = chineseLayout == ChineseLayout.T9
+                        ? encodeT9(entry.pinyin) : entry.pinyin;
+                if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
+                DecodeResult custom = new DecodeResult(entry.text,
+                        segmentPersonalPinyin(entry.pinyin), consumedInput);
+                if (tuning != null && tuning.isBlocked(custom.text)) continue;
+                if (seenKeys.add(candidateKey(custom))) personalCandidates.add(custom);
+            }
+        }
+
+        // A personal-dictionary phrase that also matches a manually confirmed
+        // syllable belongs to the manual-confirmation tier, not the generic dictionary tier.
+        for (int i = personalCandidates.size() - 1; i >= 0; i--) {
+            DecodeResult personal = personalCandidates.get(i);
+            if (matchesManualPinyinPicks(personal.units)) {
+                manualCandidates.add(0, personal);
+                personalCandidates.remove(i);
+            }
+        }
+
+        // Preserve native results and split manually confirmed syllables from ordinary LM results.
         for (DecodeResult r : raw) {
             String text = r.text != null ? r.text : "";
-            if (text.isEmpty()) continue;
+            if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
             int consumed = r.consumed + startStripped;
             if (consumed <= 0) continue;
-            String key = text + "\u0001" + consumed;
-            if (!seenKeys.add(key)) continue;
-            DecodeResult c = new DecodeResult(text, r.units != null ? r.units : "", consumed, r.tokenIds,
+            DecodeResult candidate = new DecodeResult(text,
+                    r.units != null ? r.units : "", consumed, r.tokenIds,
                     r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
-            decoded.add(c);
+            String key = candidateKey(candidate);
+            if (!seenKeys.add(key)) continue;
+            if (matchesManualPinyinPicks(candidate.units)) manualCandidates.add(candidate);
+            else decoded.add(candidate);
         }
-        // Contextual memory only reorders candidates already produced by the
-        // decoder. It neither injects candidates nor reorders exact sentence
-        // memories / personal dictionary entries. Explicit candidate-tuning
-        // rules run afterwards and retain their higher priority.
+
+        // Contextual selection and explicit tuning affect ordinary decoder candidates only.
         if (!privateField && contextualSelectionMemory != null) {
             decoded = new ArrayList<>(contextualSelectionMemory.apply(
                     decoded, currentLearningContext()));
         }
+        if (tuning != null) decoded = new ArrayList<>(tuning.apply(decoded));
+
+        List<DecodeResult> out = new ArrayList<>(learnedCandidates.size()
+                + manualCandidates.size() + personalCandidates.size() + decoded.size());
+        out.addAll(learnedCandidates);
+        out.addAll(manualCandidates);
+        out.addAll(personalCandidates);
         out.addAll(decoded);
-        if (tuning != null) out = new ArrayList<>(tuning.apply(out));
-        topCandidate = out.isEmpty() ? null : out.get(0);
+        DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
         String topU = topCandidate != null ? topCandidate.units : "";
@@ -1440,6 +1457,119 @@ public class InputKernel {
         }
         decodeCache.put(cacheKey,
                 new DecodedSnapshot(candidates, pinyinAlts, topUnits));
+    }
+
+    private static String candidateKey(DecodeResult result) {
+        return result.text + "\u0001" + result.consumed;
+    }
+
+    /** True only when every explicitly selected syllable still matches at its original position. */
+    private boolean matchesManualPinyinPicks(String units) {
+        if (units == null || units.isEmpty()) return false;
+        String[] syllables = units.toLowerCase(java.util.Locale.ROOT).split("'");
+        boolean hasManual = false;
+        for (InputAction action : state.undoStack) {
+            if (action.type != InputAction.Type.MANUAL_PINYIN_PICK) continue;
+            hasManual = true;
+            int selected = state.selectedLength();
+            if (action.start < selected) continue;
+            int index = 0;
+            int end = Math.min(action.start, state.buffer.length());
+            for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+            if (index >= syllables.length || !syllables[index].equals(
+                    action.pickedLetters.toLowerCase(java.util.Locale.ROOT))) return false;
+        }
+        return hasManual;
+    }
+
+    private void addPersonalDictionaryCompositions(String start, String digits,
+            String typedCode, int consumedInput, List<DecodeResult> output,
+            java.util.Set<String> seenKeys) {
+        String fixedCode = encodeT9(start.replace("'", ""));
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (output.size() >= 32) break;
+            if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
+            String entryCode = encodeT9(entry.pinyin);
+            if (entryCode.isEmpty() || entryCode.length() >= typedCode.length()) continue;
+            int from = Math.max(0, fixedCode.length());
+            int at = typedCode.indexOf(entryCode, from);
+            while (at >= 0) {
+                int beforeDigits = at - fixedCode.length();
+                int afterStart = at + entryCode.length();
+                if (beforeDigits >= 0 && beforeDigits <= digits.length()
+                        && afterStart <= typedCode.length()) {
+                    String prefixDigits = digits.substring(0, beforeDigits);
+                    String suffixDigits = typedCode.substring(afterStart);
+                    DecodeResult[] prefixes;
+                    if (beforeDigits == 0) {
+                        prefixes = new DecodeResult[]{new DecodeResult("", start, 0)};
+                    } else {
+                        prefixes = decoder.decodeNumSentence(start, prefixDigits, 8);
+                    }
+                    DecodeResult[] suffixes = suffixDigits.isEmpty()
+                            ? new DecodeResult[]{new DecodeResult("", "", 0)}
+                            : decoder.decodeNumSentence("", suffixDigits, 8);
+                    for (DecodeResult prefix : prefixes) {
+                        int prefixInputLength = start.length() + beforeDigits;
+                        if (beforeDigits > 0 && (prefix.consumed != prefixInputLength
+                                || prefix.units == null
+                                || PinyinUtil.countRealChars(prefix.units) != fixedCode.length() + beforeDigits)) continue;
+                        for (DecodeResult suffix : suffixes) {
+                            if (!suffixDigits.isEmpty() && (suffix.consumed != suffixDigits.length()
+                                    || suffix.units == null
+                                    || PinyinUtil.countRealChars(suffix.units) != suffixDigits.length())) continue;
+                            String text = (prefix.text == null ? "" : prefix.text)
+                                    + entry.text + (suffix.text == null ? "" : suffix.text);
+                            if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
+                            String units = joinUnits(prefix.units,
+                                    segmentPersonalPinyin(entry.pinyin), suffix.units);
+                            DecodeResult composed = new DecodeResult(text, units, consumedInput);
+                            if (seenKeys.add(candidateKey(composed))) output.add(composed);
+                            if (output.size() >= 32) break;
+                        }
+                        if (output.size() >= 32) break;
+                    }
+                }
+                at = typedCode.indexOf(entryCode, at + 1);
+            }
+        }
+    }
+
+    /** Restore syllable separators for dictionary readings stored in compact form. */
+    private static String segmentPersonalPinyin(String pinyin) {
+        String value = com.shiyu.sime.ime.data.QuickPhraseStore.normalizePinyin(pinyin);
+        if (value.isEmpty()) return "";
+        int n = value.length();
+        String[] best = new String[n + 1];
+        best[n] = "";
+        for (int i = n - 1; i >= 0; i--) {
+            for (int len = Math.min(6, n - i); len >= 1; len--) {
+                String syllable = value.substring(i, i + len);
+                if (!com.shiyu.sime.ime.engine.PinyinSyllables.isSyllable(syllable)
+                        || best[i + len] == null) continue;
+                best[i] = syllable + (best[i + len].isEmpty() ? "" : "'" + best[i + len]);
+                break;
+            }
+            if (best[i] == null) {
+                best[i] = value.substring(i, i + 1)
+                        + (best[i + 1].isEmpty() ? "" : "'" + best[i + 1]);
+            }
+        }
+        return best[0];
+    }
+
+    private static String joinUnits(String first, String middle, String last) {
+        StringBuilder result = new StringBuilder();
+        if (first != null && !first.isEmpty()) result.append(first);
+        if (middle != null && !middle.isEmpty()) {
+            if (result.length() > 0) result.append('\'');
+            result.append(middle);
+        }
+        if (last != null && !last.isEmpty()) {
+            if (result.length() > 0) result.append('\'');
+            result.append(last);
+        }
+        return result.toString();
     }
 
     /**
