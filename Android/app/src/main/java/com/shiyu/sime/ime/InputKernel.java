@@ -225,6 +225,10 @@ public class InputKernel {
      */
     private boolean inPunctuationPicker = false;
 
+    /** Active T9 phrase-to-character selection; holds the displayed top phrase. */
+    private boolean inWordToCharMode = false;
+    private String wordToCharPhrase = "";
+
     /** Punctuation shown by the T9 "1 key" picker, in display order. */
     private static final String[] T9_NUM_PUNCTUATION = {
             "@", "#", "*", "～", "(", ")", "——", "“", "”", "……"
@@ -565,6 +569,19 @@ public class InputKernel {
     }
 
     private void onKeyInternal(SimeKey key) {
+        if (inWordToCharMode) {
+            if (key.type == KeyType.SEPARATOR) {
+                pickWordCharacter(0);
+                return;
+            }
+            if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '4') {
+                pickWordCharacter(key.ch - '1');
+                return;
+            }
+            // Any other key leaves the mode and continues with its normal action.
+            inWordToCharMode = false;
+            wordToCharPhrase = "";
+        }
         if (key.type != KeyType.LETTER && key.type != KeyType.DIGIT
                 && key.type != KeyType.SEPARATOR) {
             flushStaleDecode();
@@ -730,6 +747,9 @@ public class InputKernel {
         }
         // Mirror Linux sime.cc L493: only respond when buffer is non-empty.
         if (state.buffer.isEmpty()) return;
+        // On T9, a short tap of 1 enters phrase-to-character mode when the
+        // current top candidate is a complete 2–4 character phrase.
+        if (chineseLayout == ChineseLayout.T9 && tryEnterWordToCharMode()) return;
         // Collapse consecutive separators — two '\'' in a row would just
         // grow the decoder net without changing any segmentation.
         if (state.buffer.charAt(state.buffer.length() - 1) == '\'') return;
@@ -1010,6 +1030,38 @@ public class InputKernel {
             state.applyLetterPick(digits, String.valueOf(letter), true);
             redecodeAndPublish();
         });
+    }
+
+    private boolean tryEnterWordToCharMode() {
+        if (mode != KeyboardMode.CHINESE || state.predicting || inPunctuationPicker
+                || !state.selections.isEmpty() || candidates.isEmpty()) return false;
+        DecodeResult top = candidates.get(0);
+        if (top == null || top.text == null || top.consumed < state.buffer.length()) {
+            return false;
+        }
+        int count = top.text.codePointCount(0, top.text.length());
+        if (count < 2 || count > 4) return false;
+        inWordToCharMode = true;
+        wordToCharPhrase = tradTextOf(top);
+        publish();
+        return true;
+    }
+
+    /** Select the 1st–4th Unicode character of the active phrase and commit it alone. */
+    private void pickWordCharacter(int index) {
+        if (!inWordToCharMode || wordToCharPhrase.isEmpty()) return;
+        int count = wordToCharPhrase.codePointCount(0, wordToCharPhrase.length());
+        if (index < 0 || index >= count || index >= 4) return;
+        int start = wordToCharPhrase.offsetByCodePoints(0, index);
+        int end = wordToCharPhrase.offsetByCodePoints(start, 1);
+        String selected = wordToCharPhrase.substring(start, end);
+        inWordToCharMode = false;
+        wordToCharPhrase = "";
+        resetInput();
+        candidates = Collections.emptyList();
+        fireCommitText(selected);
+        fireSetComposingText("");
+        publish();
     }
 
     private void onHanziCandidatePickInternal(int index) {
@@ -1630,6 +1682,8 @@ public class InputKernel {
         pinyinAlts = Collections.emptyList();
         topUnits = "";
         inPunctuationPicker = false;
+        inWordToCharMode = false;
+        wordToCharPhrase = "";
     }
 
     // ===== English completion =====
