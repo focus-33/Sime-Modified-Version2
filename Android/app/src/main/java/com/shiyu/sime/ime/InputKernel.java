@@ -226,6 +226,33 @@ public class InputKernel {
         decodeCache.clear();
     }
 
+    /**
+     * A personal-dictionary entry was deleted (or its text/reading edited):
+     * cancel everything the IME learned from it. Sentences, contextual choices
+     * and ranking rules that involve the entry's word with its reading are
+     * removed, and pending choices that mention it are dropped.
+     */
+    public void purgePersonalEntry(QuickPhraseStore.Entry removed) {
+        if (removed == null || removed.text.isEmpty() || removed.pinyin.isEmpty()) return;
+        final String text = removed.text;
+        final String pinyin = removed.pinyin;
+        engineRunner.post(() -> {
+            if (learnedSentenceStore != null) learnedSentenceStore.removeInvolving(text, pinyin);
+            if (contextualSelectionMemory != null) {
+                contextualSelectionMemory.removeInvolving(text, pinyin);
+            }
+            if (tuning != null) tuning.removeRulesInvolving(text, pinyin);
+            for (int i = pendingContextChoices.size() - 1; i >= 0; i--) {
+                PendingContextChoice choice = pendingContextChoices.get(i);
+                if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                        choice.text, choice.pinyin, text, pinyin)) {
+                    pendingContextChoices.remove(i);
+                }
+            }
+            clearDecodeCache();
+        });
+    }
+
     /** Replace the user dictionary snapshot without blocking the UI thread. */
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
@@ -1385,17 +1412,29 @@ public class InputKernel {
         // decoder candidate cannot mask the user's own entry or its priority. Search
         // both the already-confirmed pinyin prefix and the still-undecided T9 digits:
         // a phrase may begin/end inside the confirmed prefix or cross its boundary.
+        // Personal-dictionary words are NOT mixed into long sentences on their own.
+        // They are used only when (1) the whole undecided input equals the entry's
+        // reading, (2) the user tapped syllables in the left panel that fix the
+        // entry's reading inside the input (compositions below), or (3) the input
+        // equals a sentence the user has committed before (LearnedSentenceStore).
         if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
             addConfirmedPersonalDictionaryCompositions(start, typedDigits,
                     consumedInput, personalCandidates, seenKeys);
-            addPersonalDictionaryCompositions(start, typedDigits, typedCode,
-                    consumedInput, personalCandidates, seenKeys);
         }
         if (!typedCode.isEmpty()) {
+            String[] confirmedSyllables = (chineseLayout == ChineseLayout.T9
+                    && start != null && !start.isEmpty())
+                    ? splitConfirmedPinyin(start) : new String[0];
             for (QuickPhraseStore.Entry entry : personalDictionary) {
                 String entryCode = chineseLayout == ChineseLayout.T9
                         ? encodeT9(entry.pinyin) : entry.pinyin;
                 if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
+                // Syllables the user already fixed must agree with the entry's reading.
+                if (confirmedSyllables.length > 0) {
+                    String[] entrySyllables = segmentPersonalPinyin(entry.pinyin).split("'");
+                    if (!matchesSyllables(confirmedSyllables, 0, entrySyllables, 0,
+                            confirmedSyllables.length)) continue;
+                }
                 DecodeResult custom = new DecodeResult(entry.text,
                         segmentPersonalPinyin(entry.pinyin), consumedInput);
                 if (tuning != null && tuning.isBlocked(custom.text)) continue;
@@ -1403,10 +1442,10 @@ public class InputKernel {
             }
         }
 
-        // Personal-dictionary words that cover only the beginning of the remaining
-        // input (e.g. "ji" -> 屐, "jichi" -> 屐齿 inside a long sentence). Without
-        // these the entries were visible only for whole-input matches.
-        if (!typedCode.isEmpty()) {
+        // Personal-dictionary words at the start of the remaining input whose reading
+        // the user fixed by tapping syllables in the left panel (e.g. tapped "ji" ->
+        // 屐, tapped "ji" + digits "chi" -> 屐齿).
+        if (!typedCode.isEmpty() && chineseLayout == ChineseLayout.T9) {
             addPersonalPrefixCandidates(start, typedDigits, sel, personalCandidates, seenKeys);
         }
 
@@ -1521,6 +1560,7 @@ public class InputKernel {
         if (start == null || start.isEmpty() || personalDictionary.isEmpty()) return;
         String[] fixed = splitConfirmedPinyin(start);
         if (fixed.length == 0) return;
+        boolean[] manual = manualSyllableFlags(fixed.length);
 
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (output.size() >= PERSONAL_MAX) return;
@@ -1533,6 +1573,7 @@ public class InputKernel {
             // prefix. Decode the pinyin on either side and any remaining digits.
             for (int at = 0; at + phrase.length <= fixed.length; at++) {
                 if (!matchesSyllables(fixed, at, phrase, 0, phrase.length)) continue;
+                if (!allManual(manual, at, phrase.length)) continue;
                 String prefixPinyin = joinSyllableRange(fixed, 0, at);
                 String suffixPinyin = joinSyllableRange(
                         fixed, at + phrase.length, fixed.length);
@@ -1547,6 +1588,7 @@ public class InputKernel {
                 int fixedCount = fixed.length - at;
                 if (fixedCount >= phrase.length) continue;
                 if (!matchesSyllables(fixed, at, phrase, 0, fixedCount)) continue;
+                if (!allManual(manual, at, fixedCount)) continue;
                 String remainingReading = joinSyllableRange(
                         phrase, fixedCount, phrase.length);
                 String remainingCode = encodeT9(remainingReading.replace("'", ""));
@@ -1587,78 +1629,72 @@ public class InputKernel {
         return -1;
     }
 
-    /** True if {@code s} splits into complete syllables (the last may be unfinished). */
-    private static boolean canSegmentPinyin(String s) {
-        if (s.isEmpty()) return true;
-        for (int len = Math.min(6, s.length()); len >= 1; len--) {
-            String head = s.substring(0, len);
-            String tail = s.substring(len);
-            if (com.shiyu.sime.ime.engine.PinyinSyllables.isSyllable(head) && canSegmentPinyin(tail)) return true;
-            if (tail.isEmpty() && com.shiyu.sime.ime.engine.PinyinSyllables.isSyllablePrefix(head)) return true;
+    /**
+     * Which syllables of the confirmed prefix were tapped by the user in the
+     * left syllable panel (as opposed to being guessed by the decoder).
+     */
+    private boolean[] manualSyllableFlags(int count) {
+        boolean[] flags = new boolean[Math.max(0, count)];
+        int selected = state.selectedLength();
+        for (InputAction action : state.undoStack) {
+            if (action.type != InputAction.Type.MANUAL_PINYIN_PICK) continue;
+            if (action.start < selected) continue;
+            int actionEnd = action.start + (action.leadingSeparator ? 1 : 0);
+            int end = Math.min(actionEnd, state.buffer.length());
+            int index = 0;
+            for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+            if (index < flags.length) flags[index] = true;
         }
-        return false;
+        return flags;
+    }
+
+    private static boolean allManual(boolean[] flags, int from, int count) {
+        if (from < 0 || count <= 0 || from + count > flags.length) return false;
+        for (int i = from; i < from + count; i++) if (!flags[i]) return false;
+        return true;
     }
 
     /**
-     * Personal-dictionary words that match only the beginning of the undecided
-     * input. They get the consumed length of the word itself, exactly like the
-     * words returned by the native decoder, so they can be picked in the middle
-     * of a long sentence (full keyboard and nine-key).
+     * Personal-dictionary words at the very start of the undecided input whose
+     * reading the user fixed by tapping syllables in the left panel. They get
+     * the consumed length of the word itself, like the decoder's own words, so
+     * they can be picked inside a long sentence. Nothing is added for input the
+     * user has not fixed this way.
      */
     private void addPersonalPrefixCandidates(String start, String digits, int sel,
             List<DecodeResult> output, java.util.Set<String> seenKeys) {
-        if (personalDictionary.isEmpty()) return;
-        boolean t9 = chineseLayout == ChineseLayout.T9;
-        String[] fixed = (start == null || start.isEmpty())
-                ? new String[0] : splitConfirmedPinyin(start);
-        String typedLetters = start == null ? "" : start.replace("'", "");
+        if (personalDictionary.isEmpty() || start == null || start.isEmpty()) return;
+        String[] fixed = splitConfirmedPinyin(start);
+        if (fixed.length == 0) return;
+        boolean[] manual = manualSyllableFlags(fixed.length);
         String typedDigits = digits == null ? "" : digits.replace("'", "");
-        boolean explicitBoundaries = start != null && start.indexOf('\'') >= 0;
         List<DecodeResult> found = new ArrayList<>();
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(entry.text)) continue;
             String segmented = segmentPersonalPinyin(entry.pinyin);
             String[] phrase = segmented.split("'");
-            int letters = entry.pinyin.length();
             boolean ok;
-            if (t9) {
-                if (fixed.length > 0) {
-                    if (phrase.length <= fixed.length) {
-                        ok = matchesSyllables(fixed, 0, phrase, 0, phrase.length);
-                    } else {
-                        ok = matchesSyllables(fixed, 0, phrase, 0, fixed.length);
-                        if (ok) {
-                            String rest = encodeT9(joinSyllableRange(phrase, fixed.length,
-                                    phrase.length).replace("'", ""));
-                            ok = !rest.isEmpty() && typedDigits.startsWith(rest);
-                        }
-                    }
-                } else {
-                    String code = encodeT9(entry.pinyin);
-                    ok = !code.isEmpty() && typedDigits.startsWith(code);
-                }
+            if (phrase.length <= fixed.length) {
+                ok = matchesSyllables(fixed, 0, phrase, 0, phrase.length)
+                        && allManual(manual, 0, phrase.length);
             } else {
-                ok = typedLetters.startsWith(entry.pinyin);
-                if (ok && letters < typedLetters.length()) {
-                    if (explicitBoundaries && fixed.length > 0) {
-                        int sum = 0;
-                        boolean boundary = false;
-                        for (String f : fixed) { sum += f.length(); if (sum == letters) boundary = true; }
-                        ok = boundary;
-                    } else {
-                        ok = canSegmentPinyin(typedLetters.substring(letters));
-                    }
+                ok = matchesSyllables(fixed, 0, phrase, 0, fixed.length)
+                        && allManual(manual, 0, fixed.length);
+                if (ok) {
+                    String rest = encodeT9(joinSyllableRange(phrase, fixed.length,
+                            phrase.length).replace("'", ""));
+                    ok = !rest.isEmpty() && typedDigits.startsWith(rest);
                 }
             }
             if (!ok) continue;
-            int consumed = consumedForLetters(letters);
+            int consumed = consumedForLetters(entry.pinyin.length());
             if (consumed <= 0) continue;
             DecodeResult r = new DecodeResult(entry.text, segmented, consumed);
             if (seenKeys.add(candidateKey(r))) found.add(r);
         }
         // Longer dictionary words first; equal lengths keep dictionary order.
-        java.util.Collections.sort(found, (a, b) -> Integer.compare(b.consumed, a.consumed));
+        java.util.Collections.sort(found, (x, y) -> Integer.compare(y.consumed, x.consumed));
         for (DecodeResult r : found) {
             if (output.size() >= PERSONAL_MAX) return;
             output.add(r);
@@ -1731,59 +1767,6 @@ public class InputKernel {
             result.append(syllables[i]);
         }
         return result.toString();
-    }
-
-    private void addPersonalDictionaryCompositions(String start, String digits,
-            String typedCode, int consumedInput, List<DecodeResult> output,
-            java.util.Set<String> seenKeys) {
-        String fixedCode = encodeT9(start.replace("'", ""));
-        for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (output.size() >= PERSONAL_MAX) break;
-            if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
-            String entryCode = encodeT9(entry.pinyin);
-            if (entryCode.isEmpty() || entryCode.length() >= typedCode.length()) continue;
-            int from = Math.max(0, fixedCode.length());
-            int at = typedCode.indexOf(entryCode, from);
-            while (at >= 0) {
-                int beforeDigits = at - fixedCode.length();
-                int afterStart = at + entryCode.length();
-                if (beforeDigits >= 0 && beforeDigits <= digits.length()
-                        && afterStart <= typedCode.length()) {
-                    String prefixDigits = digits.substring(0, beforeDigits);
-                    String suffixDigits = typedCode.substring(afterStart);
-                    DecodeResult[] prefixes;
-                    if (beforeDigits == 0) {
-                        prefixes = new DecodeResult[]{new DecodeResult("", start, 0)};
-                    } else {
-                        prefixes = decoder.decodeNumSentence(start, prefixDigits, 8);
-                    }
-                    DecodeResult[] suffixes = suffixDigits.isEmpty()
-                            ? new DecodeResult[]{new DecodeResult("", "", 0)}
-                            : decoder.decodeNumSentence("", suffixDigits, 8);
-                    for (DecodeResult prefix : prefixes) {
-                        int prefixInputLength = start.length() + beforeDigits;
-                        if (beforeDigits > 0 && (prefix.consumed != prefixInputLength
-                                || prefix.units == null
-                                || PinyinUtil.countRealChars(prefix.units) != fixedCode.length() + beforeDigits)) continue;
-                        for (DecodeResult suffix : suffixes) {
-                            if (!suffixDigits.isEmpty() && (suffix.consumed != suffixDigits.length()
-                                    || suffix.units == null
-                                    || PinyinUtil.countRealChars(suffix.units) != suffixDigits.length())) continue;
-                            String text = (prefix.text == null ? "" : prefix.text)
-                                    + entry.text + (suffix.text == null ? "" : suffix.text);
-                            if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
-                            String units = joinUnits(prefix.units,
-                                    segmentPersonalPinyin(entry.pinyin), suffix.units);
-                            DecodeResult composed = new DecodeResult(text, units, consumedInput);
-                            if (seenKeys.add(candidateKey(composed))) output.add(composed);
-                            if (output.size() >= PERSONAL_MAX) break;
-                        }
-                        if (output.size() >= PERSONAL_MAX) break;
-                    }
-                }
-                at = typedCode.indexOf(entryCode, at + 1);
-            }
-        }
     }
 
     /** Restore syllable separators for dictionary readings stored in compact form. */
