@@ -202,3 +202,25 @@
 
 - 已进行 Java 源文件语法扫描，未发现语法解析错误；XML Manifest 可解析。
 - 当前环境没有 Android SDK `android.jar`，压缩包也没有 `gradle-wrapper.jar`，因此无法执行 Gradle 单元测试、Android 编译或 native JNI 链接。必须在项目原有 GitHub Actions 环境构建 APK，并在 Pixel 3 上验证触摸映射、大小写锁定、跨 App 提交学习及自学习文件导入。
+
+## 本轮修改：个人字典只在明确条件下参与；删除词条同步取消相关学习
+
+1. **个人字典不再主动参与长句组合**（`InputKernel.decode`）。个人字典词条现在只在三种情况下出现：
+   - 未决输入的整段拼音与词条读音完全相同（此时已点选的音节必须与词条读音一致，例如点了 `li` 就不会再出现读音为 `ji` 的词条）；
+   - 你在左侧音节栏点选了音节，并且词条读音覆盖的音节**全部**是你点选的（“屐 ji”点了 ji；“屐齿 jichi”点了 ji，后面的 chi 仍是数字时同样可用），
+     此时给出单词候选以及“前面已解码部分 + 词条 + 后面部分”的整句；
+   - 输入与以前提交过的整句完全相同（原有的 `LearnedSentenceStore`，未改）。
+   删除了按数字串在长句中间自动拼接词条的 `addPersonalDictionaryCompositions`；全键盘不再给词条提供“只吃开头一部分”的候选。
+2. **删除（或修改）词条后取消相关改变**：
+   - 删除词条后立即刷新输入内核里的个人字典（原来要等下次弹出键盘才更新）。
+   - 被删除/被改写的旧词条会记录在独立的偏好文件里，输入法下次刷新时清除：
+     `LearnedSentenceStore`（整句记忆）、`ContextualSelectionMemory`（上下文选择）、
+     `CandidateTuning` 里涉及该词的升降序/置顶规则，以及未提交的待学习选择。
+   - 判定“相关”：记录的文字包含词条文字，且拼音（忽略分隔符）包含词条读音（`PersonalEntryMatcher`）。
+     因此如果你删除的是“你好 nihao”这类常用词，已学的含“你好”读 nihao 的整句记忆也会一并清除。
+   - 屏蔽列表（`B` 规则）、原生引擎的用户历史不受影响。
+3. 测试：更新 `personalDictionaryIsNotMixedIntoLongT9InputWithoutSyllablePicks`（原长句拼接用例改为反向断言），
+   新增 `personalDictionaryWordsAppearOnlyAfterTheSyllableIsTapped`、`personalDictionaryPrefixWordsAreNotOfferedWithoutTappedSyllable`、
+   `tappedSyllableThatDiffersFromEntryReadingHidesExactEntry`、`PersonalEntryPurgeTest`。
+
+验证限制：当前环境没有 javac / Android SDK，**未编译、未运行测试**，只做了人工通读检查，请用 GitHub Actions 构建并实机确认。
