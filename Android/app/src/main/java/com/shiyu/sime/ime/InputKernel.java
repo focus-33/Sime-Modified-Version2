@@ -225,8 +225,9 @@ public class InputKernel {
      */
     private boolean inPunctuationPicker = false;
 
-    /** Active T9 phrase-to-character selection; holds the displayed top phrase. */
+    /** Two-stage T9 phrase-to-character selection: candidate first, character second. */
     private boolean inWordToCharMode = false;
+    private boolean choosingWordToCharCharacter = false;
     private String wordToCharPhrase = "";
 
     /** Punctuation shown by the T9 "1 key" picker, in display order. */
@@ -570,16 +571,33 @@ public class InputKernel {
 
     private void onKeyInternal(SimeKey key) {
         if (inWordToCharMode) {
-            if (key.type == KeyType.SEPARATOR) {
-                pickWordCharacter(0);
-                return;
+            if (!choosingWordToCharCharacter) {
+                // Stage 1: keys 1–9 select a candidate (1 is represented by SEPARATOR).
+                if (key.type == KeyType.SEPARATOR) {
+                    selectWordToCharCandidate(0);
+                    return;
+                }
+                if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '9') {
+                    selectWordToCharCandidate(key.ch - '1');
+                    return;
+                }
+            } else {
+                // Stage 2: keys 1–4 select a character from the chosen phrase.
+                if (key.type == KeyType.SEPARATOR) {
+                    pickWordCharacter(0);
+                    return;
+                }
+                if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '4') {
+                    pickWordCharacter(key.ch - '1');
+                    return;
+                }
+                if (key.type == KeyType.DIGIT && key.ch >= '5' && key.ch <= '9') {
+                    return; // Unsupported character index; keep the second stage active.
+                }
             }
-            if (key.type == KeyType.DIGIT && key.ch >= '2' && key.ch <= '4') {
-                pickWordCharacter(key.ch - '1');
-                return;
-            }
-            // Any other key leaves the mode and continues with its normal action.
+            // Non-selection keys leave the mode and continue with normal handling.
             inWordToCharMode = false;
+            choosingWordToCharCharacter = false;
             wordToCharPhrase = "";
         }
         if (key.type != KeyType.LETTER && key.type != KeyType.DIGIT
@@ -1042,12 +1060,29 @@ public class InputKernel {
         int count = top.text.codePointCount(0, top.text.length());
         if (count < 2 || count > 4) return false;
         inWordToCharMode = true;
-        wordToCharPhrase = tradTextOf(top);
+        choosingWordToCharCharacter = false;
+        wordToCharPhrase = "";
         publish();
         return true;
     }
 
-    /** Select the 1st–4th Unicode character of the active phrase and commit it alone. */
+    /** Stage 1: choose one of the first nine candidates as the target phrase. */
+    private void selectWordToCharCandidate(int candidateIndex) {
+        if (!inWordToCharMode || choosingWordToCharCharacter
+                || candidateIndex < 0 || candidateIndex >= candidates.size()) return;
+        DecodeResult candidate = candidates.get(candidateIndex);
+        if (candidate == null || candidate.text == null
+                || candidate.consumed < state.buffer.length()) return;
+        String phrase = tradTextOf(candidate);
+        if (phrase == null || phrase.isEmpty()) return;
+        int count = phrase.codePointCount(0, phrase.length());
+        if (count < 2 || count > 4) return;
+        wordToCharPhrase = phrase;
+        choosingWordToCharCharacter = true;
+        publish();
+    }
+
+    /** Stage 2: select the 1st–4th Unicode character and commit it alone. */
     private void pickWordCharacter(int index) {
         if (!inWordToCharMode || wordToCharPhrase.isEmpty()) return;
         int count = wordToCharPhrase.codePointCount(0, wordToCharPhrase.length());
@@ -1056,6 +1091,7 @@ public class InputKernel {
         int end = wordToCharPhrase.offsetByCodePoints(start, 1);
         String selected = wordToCharPhrase.substring(start, end);
         inWordToCharMode = false;
+        choosingWordToCharCharacter = false;
         wordToCharPhrase = "";
         resetInput();
         candidates = Collections.emptyList();
@@ -1683,6 +1719,7 @@ public class InputKernel {
         topUnits = "";
         inPunctuationPicker = false;
         inWordToCharMode = false;
+        choosingWordToCharCharacter = false;
         wordToCharPhrase = "";
     }
 
