@@ -759,6 +759,22 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     std::vector<Node> net;
     InitNumNet(start, nums, net, /*expansion=*/true);
     ComputeEdgePenalties(net, combined_input);
+
+    // Preserve exact one-character matches for a complete T9 input before
+    // NodeSize pruning. Common syllables can have a long character tail; a
+    // low-frequency but valid character must remain reachable by scrolling.
+    std::vector<Link> full_single_char_edges;
+    if (start.empty() && !nums.empty() && nums.find('\'') == std::string_view::npos) {
+        for (const auto& edge : net[0].es) {
+            if (edge.id == NotToken || edge.english || edge.expansion
+                    || edge.end != total) continue;
+            std::u32string token = ToText(edge);
+            if (!token.empty() && token.front() == 0x2581) {
+                token.erase(token.begin());
+            }
+            if (token.size() == 1) full_single_char_edges.push_back(edge);
+        }
+    }
     for (auto& col : net) PruneNode(col.es);
 
     for (auto& col : net) col.states.SetMaxTop(BeamSize);
@@ -853,6 +869,34 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
             l2_index_by_text,
             {std::move(text_utf8), std::move(edge_py),
              ExtractTokens({edge}), score, cnt});
+    }
+
+    // These edges were removed only by the per-span beam cap, not by the
+    // dictionary or pinyin matcher. Add them to the same score-sorted Layer 2
+    // pool; ordinary higher-frequency candidates retain their ranking.
+    for (const auto& edge : full_single_char_edges) {
+        std::u32string token = ToText(edge);
+        if (!token.empty() && token.front() == 0x2581) {
+            token.erase(token.begin());
+        }
+        if (token.size() != 1) continue;
+        std::string text_utf8 = TextFromU32(token);
+        if (text_utf8.empty() || dedup.contains(text_utf8)) continue;
+
+        auto slice = std::string_view(combined_input).substr(
+            edge.start, edge.end - edge.start);
+        Scorer::Pos epos{};
+        Scorer::Pos enext{};
+        float_t score = -scorer_.ScoreMove(epos, edge.id, enext)
+                        - edge.penalty;
+        std::string edge_py = edge.pieces
+            ? AbbreviatePieces(edge.pieces, slice)
+            : "";
+        PushBestLayer2Entry(
+            best_l2,
+            l2_index_by_text,
+            {std::move(text_utf8), std::move(edge_py),
+             ExtractTokens({edge}), score, edge.end});
     }
 
     for (auto& entry : best_l2) {

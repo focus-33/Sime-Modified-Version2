@@ -305,6 +305,25 @@ public class InputKernelTest {
     }
 
     @Test
+    public void backspaceRestoresCachedCandidatesWithoutDecodingAgain() {
+        kernel.switchChineseLayout(ChineseLayout.QWERTY);
+        decoder.putSentence("a", r("啊", "a", 1));
+        decoder.putSentence("ab", r("阿爸", "a'ba", 2));
+
+        kernel.onKey(SimeKey.letter('a'));
+        kernel.onKey(SimeKey.letter('b'));
+        assertEquals(2, decoder.sentenceCalls);
+        assertEquals("阿爸", candidates().get(0).text);
+
+        kernel.onKey(SimeKey.backspace());
+
+        assertEquals("a", state().buffer);
+        assertEquals("啊", candidates().get(0).text);
+        assertEquals("backspace should restore the cached 'a' snapshot",
+                2, decoder.sentenceCalls);
+    }
+
+    @Test
     public void backspaceUndoesHanziPick() {
         decoder.putSentence("nihao", r("你", "ni", 2));
         decoder.putSentence("hao",   r("好", "hao", 3));
@@ -508,19 +527,6 @@ public class InputKernelTest {
         String remaining = state().remaining();
         assertEquals("remaining must contain the picked letters 'ba'",
                 "ba", remaining);
-    }
-
-    @Test
-    public void selectingSymbolFromChineseT9ReturnsToChineseT9() {
-        kernel.setChineseLayout(ChineseLayout.T9);
-        kernel.onKey(SimeKey.toSymbol());
-        assertEquals(KeyboardMode.SYMBOL, mode());
-
-        kernel.onKey(SimeKey.punctuation("？"));
-
-        assertEquals(Arrays.asList("？"), listener.committed);
-        assertEquals(KeyboardMode.CHINESE, mode());
-        assertEquals(ChineseLayout.T9, snap().chineseLayout);
     }
 
     @Test

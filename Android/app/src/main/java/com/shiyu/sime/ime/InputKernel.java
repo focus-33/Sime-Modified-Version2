@@ -15,7 +15,7 @@ import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -172,8 +172,7 @@ public class InputKernel {
     private ChineseLayout chineseLayout = ChineseLayout.T9;
     private boolean predictionEnabled = false;
     private boolean traditionalEnabled = false;
-    private volatile com.shiyu.sime.ime.data.TraditionalConverter tradConverter;
-    private boolean traditionalLoadRequested = false;
+    private com.shiyu.sime.ime.data.TraditionalConverter tradConverter;
     /** Set true while the user is in a password / OTP / "no personalized
      *  learning" field. Suppresses prediction without changing the user's
      *  saved pref — flips back automatically when the field changes. */
@@ -181,34 +180,43 @@ public class InputKernel {
 
     private List<DecodeResult> candidates = Collections.emptyList();
     private List<QuickPhraseStore.Entry> personalDictionary = Collections.emptyList();
-    private Map<String, List<QuickPhraseStore.Entry>> personalDictionaryIndex = Collections.emptyMap();
 
-    /** Replace the user dictionary snapshot and build lookup indexes off the UI thread. */
+    /**
+     * Recently decoded composition states. Backspace commonly returns to an
+     * exact earlier buffer, so restore the complete candidate snapshot rather
+     * than running the native lattice decoder again.
+     */
+    private static final int DECODE_CACHE_LIMIT = 32;
+    private static final class DecodedSnapshot {
+        final List<DecodeResult> candidates;
+        final List<PinyinAlt> pinyinAlts;
+        final String topUnits;
+
+        DecodedSnapshot(List<DecodeResult> candidates,
+                        List<PinyinAlt> pinyinAlts, String topUnits) {
+            this.candidates = new ArrayList<>(candidates);
+            this.pinyinAlts = new ArrayList<>(pinyinAlts);
+            this.topUnits = topUnits;
+        }
+    }
+    private final LinkedHashMap<String, DecodedSnapshot> decodeCache =
+            new LinkedHashMap<String, DecodedSnapshot>(DECODE_CACHE_LIMIT, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(
+                        Map.Entry<String, DecodedSnapshot> eldest) {
+                    return size() > DECODE_CACHE_LIMIT;
+                }
+            };
+
+    private void clearDecodeCache() {
+        decodeCache.clear();
+    }
+
+    /** Replace the user dictionary snapshot without blocking the UI thread. */
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> {
-            personalDictionary = copy;
-            rebuildPersonalDictionaryIndex();
-        });
-    }
-
-    /** Build only the active-layout index to avoid retaining duplicate keys. */
-    private void rebuildPersonalDictionaryIndex() {
-        Map<String, List<QuickPhraseStore.Entry>> index = new HashMap<>();
-        for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (entry == null || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
-            String code = chineseLayout == ChineseLayout.T9
-                    ? encodeT9(entry.pinyin) : entry.pinyin;
-            if (code.isEmpty()) continue;
-            List<QuickPhraseStore.Entry> matches = index.get(code);
-            if (matches == null) {
-                matches = new ArrayList<>();
-                index.put(code, matches);
-            }
-            matches.add(entry);
-        }
-        personalDictionaryIndex = index;
+        engineRunner.post(() -> { personalDictionary = copy; clearDecodeCache(); });
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
@@ -313,11 +321,7 @@ public class InputKernel {
     public ChineseLayout getInitialChineseLayout() { return chineseLayout; }
 
     public void setChineseLayout(ChineseLayout l) {
-        engineRunner.post(() -> {
-            if (this.chineseLayout == l) return;
-            this.chineseLayout = l;
-            rebuildPersonalDictionaryIndex();
-        });
+        engineRunner.post(() -> { this.chineseLayout = l; clearDecodeCache(); });
     }
 
     public void setPredictionEnabled(boolean enabled) {
@@ -333,16 +337,8 @@ public class InputKernel {
     public void setTraditionalEnabled(boolean enabled) {
         engineRunner.post(() -> {
             this.traditionalEnabled = enabled;
-            if (enabled && tradConverter != null && !tradConverter.isLoaded()
-                    && !traditionalLoadRequested) {
-                traditionalLoadRequested = true;
-                tradConverter.loadAsync(() -> engineRunner.post(() -> {
-                    traditionalLoadRequested = false;
-                    if (traditionalEnabled) publish();
-                }));
-            }
-            // Publish immediately; if the table is still loading, candidates
-            // remain simplified until the background load completes.
+            clearDecodeCache();
+            // Re-publish with trad-mapped candidate text (or simp if off).
             publish();
         });
     }
@@ -376,6 +372,7 @@ public class InputKernel {
         engineRunner.post(() -> {
             if (this.privateField == privateField) return;
             this.privateField = privateField;
+            clearDecodeCache();
             // Bail out of any active prediction when entering a sensitive
             // field; restore on the next non-sensitive focus naturally
             // (predictions are demand-shown).
@@ -389,14 +386,6 @@ public class InputKernel {
     public void setTraditionalConverter(
             com.shiyu.sime.ime.data.TraditionalConverter c) {
         this.tradConverter = c;
-        if (c != null && traditionalEnabled && !c.isLoaded()
-                && !traditionalLoadRequested) {
-            traditionalLoadRequested = true;
-            c.loadAsync(() -> engineRunner.post(() -> {
-                traditionalLoadRequested = false;
-                if (traditionalEnabled) publish();
-            }));
-        }
     }
 
     /**
@@ -451,6 +440,7 @@ public class InputKernel {
     public void onEngineReady() {
         engineRunner.post(() -> {
             state.maxContextIds = decoder.contextSize();
+            clearDecodeCache();
             if (isChineseLike() && !state.buffer.isEmpty()) {
                 redecodeAndPublish();
             }
@@ -524,17 +514,17 @@ public class InputKernel {
 
     /** Rules store used by the long-press menu (null disables the menu). */
     public void setTuning(com.shiyu.sime.ime.engine.CandidateTuning t) {
-        engineRunner.post(() -> this.tuning = t);
+        engineRunner.post(() -> { this.tuning = t; clearDecodeCache(); });
     }
 
     /** Install the persistent store for complete sentences selected by the user. */
     public void setLearnedSentenceStore(LearnedSentenceStore store) {
-        engineRunner.post(() -> this.learnedSentenceStore = store);
+        engineRunner.post(() -> { this.learnedSentenceStore = store; clearDecodeCache(); });
     }
 
     /** Install the independent memory for manually selected words and context. */
     public void setContextualSelectionMemory(ContextualSelectionMemory memory) {
-        engineRunner.post(() -> this.contextualSelectionMemory = memory);
+        engineRunner.post(() -> { this.contextualSelectionMemory = memory; clearDecodeCache(); });
     }
 
     /** Whether the candidate at the current strip can be reordered. */
@@ -558,6 +548,7 @@ public class InputKernel {
                 case MOVE_LAST:  tuning.moveToLast(view, index); break;
                 case BLOCK:      tuning.block(view.get(index).text); break;
             }
+            clearDecodeCache();
             redecodeAndPublish();
         });
     }
@@ -623,12 +614,14 @@ public class InputKernel {
     }
 
     private void fireCommitText(String text) {
+        clearDecodeCache();
         decoder.onUserCommit(text);
         final List<Runnable> actions = new ArrayList<>(pendingLearningActions);
         pendingLearningActions.clear();
         Runnable confirmLearning = actions.isEmpty() ? null : () -> engineRunner.post(() -> {
             for (Runnable action : actions) action.run();
             decoder.flushUserSentence();
+            clearDecodeCache();
         });
         mainRunner.post(() -> {
             if (listener != null) listener.onCommitText(text, confirmLearning);
@@ -1131,6 +1124,7 @@ public class InputKernel {
         engineRunner.post(() -> {
             if (layout == chineseLayout) return;
             this.chineseLayout = layout;
+            clearDecodeCache();
             if (isChineseLike()) redecodeAndPublish();
         });
     }
@@ -1172,12 +1166,51 @@ public class InputKernel {
         publish();
     }
 
+    /** Build a key from every mutable input/context field used by decode(). */
+    private String decodeCacheKey() {
+        StringBuilder key = new StringBuilder(96);
+        key.append(chineseLayout.ordinal()).append('|')
+                .append(privateField ? '1' : '0')
+                .append(traditionalEnabled ? '1' : '0').append('|')
+                .append(state.lettersEnd).append('|')
+                .append(state.selectedLength()).append('|')
+                .append(state.buffer.length()).append(':').append(state.buffer);
+        for (InputState.Selection selection : state.selections) {
+            appendCachePart(key, selection.text);
+            appendCachePart(key, selection.pinyin);
+            key.append(selection.consumed).append(';');
+        }
+        key.append('|');
+        for (Integer id : state.contextIds) key.append(id).append(',');
+        key.append('|');
+        for (int[] ids : selectionTokenIds) {
+            if (ids == null) { key.append("null;"); continue; }
+            for (int id : ids) key.append(id).append(',');
+            key.append(';');
+        }
+        return key.toString();
+    }
+
+    private static void appendCachePart(StringBuilder key, String value) {
+        String safe = value == null ? "" : value;
+        key.append(safe.length()).append(':').append(safe).append(';');
+    }
+
     /** Synchronous decode on engine thread. */
     private void decode() {
         if (!isChineseLike() || state.buffer.isEmpty()) {
             candidates = Collections.emptyList();
             pinyinAlts = Collections.emptyList();
             topUnits = "";
+            return;
+        }
+
+        String cacheKey = decodeCacheKey();
+        DecodedSnapshot cached = decodeCache.get(cacheKey);
+        if (cached != null) {
+            candidates = cached.candidates;
+            pinyinAlts = cached.pinyinAlts;
+            topUnits = cached.topUnits;
             return;
         }
 
@@ -1238,19 +1271,19 @@ public class InputKernel {
                     }
                 }
             }
-            // Dictionary entries are indexed when the dictionary changes;
-            // the hot decode path now performs one map lookup instead of
-            // re-encoding every personal entry on every keystroke.
-            List<QuickPhraseStore.Entry> personalMatches = personalDictionaryIndex.get(typedCode);
-            if (personalMatches != null) {
-                for (QuickPhraseStore.Entry entry : personalMatches) {
-                    DecodeResult custom = new DecodeResult(
-                            entry.text, entry.pinyin, consumedInput);
-                    String customKey = custom.text + "\u0001" + custom.consumed;
-                    if (seenKeys.add(customKey)) {
-                        out.add(custom);
-                        if (topCandidate == null) topCandidate = custom;
-                    }
+            for (QuickPhraseStore.Entry entry : personalDictionary) {
+                // Entries store pinyin letters. On the nine-key the typed
+                // code is digits, so compare against the entry's key
+                // digits; on the full keyboard compare the letters.
+                String entryCode = chineseLayout == ChineseLayout.T9
+                        ? encodeT9(entry.pinyin) : entry.pinyin;
+                if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
+                DecodeResult custom = new DecodeResult(
+                        entry.text, entry.pinyin, consumedInput);
+                String customKey = custom.text + "\u0001" + custom.consumed;
+                if (seenKeys.add(customKey)) {
+                    out.add(custom);
+                    if (topCandidate == null) topCandidate = custom;
                 }
             }
         }
@@ -1302,6 +1335,8 @@ public class InputKernel {
         } else {
             pinyinAlts = Collections.emptyList();
         }
+        decodeCache.put(cacheKey,
+                new DecodedSnapshot(candidates, pinyinAlts, topUnits));
     }
 
     /**
@@ -1588,6 +1623,7 @@ public class InputKernel {
      * Reset input state but keep prediction context.
      */
     private void resetInput() {
+        clearDecodeCache();
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
@@ -1644,6 +1680,7 @@ public class InputKernel {
     }
 
     private void resetAll() {
+        clearDecodeCache();
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
@@ -1674,16 +1711,11 @@ public class InputKernel {
     /**
      * Apply traditional conversion to a candidate list (per-token via
      * {@link com.shiyu.sime.ime.data.TraditionalConverter}). Returns
-     * a converted list when needed. Unconverted decode snapshots are shared
-     * because the kernel replaces rather than mutates them after publication.
+     * a defensive copy regardless so the caller can mutate freely.
      */
     private List<DecodeResult> tradTransform(List<DecodeResult> in) {
-        if (!traditionalEnabled || tradConverter == null || in.isEmpty()
-                || !tradConverter.isLoaded()) {
-            // Candidate lists are replaced, not mutated, by decode(). Sharing
-            // this immutable-by-convention snapshot avoids a full list copy
-            // on every ordinary simplified-Chinese render.
-            return in;
+        if (!traditionalEnabled || tradConverter == null || in.isEmpty()) {
+            return new ArrayList<>(in);
         }
         List<DecodeResult> out = new ArrayList<>(in.size());
         for (DecodeResult r : in) {

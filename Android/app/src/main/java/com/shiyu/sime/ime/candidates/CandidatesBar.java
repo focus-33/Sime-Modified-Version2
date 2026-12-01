@@ -17,6 +17,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.shiyu.sime.ime.ChineseLayout;
 import com.shiyu.sime.ime.InputKernel;
 import com.shiyu.sime.ime.InputState;
 import com.shiyu.sime.ime.KeyboardMode;
@@ -41,6 +42,8 @@ public class CandidatesBar extends FrameLayout {
      * expanded candidate grid still receives the complete list.
      */
     private static final int MAX_STRIP_CANDIDATES = 24;
+    /** Longer tail for a single T9 syllable, where users often need rare chars. */
+    private static final int MAX_SINGLE_SYLLABLE_CANDIDATES = 128;
 
     /**
      * Single listener for all bar events. Default no-op methods so each
@@ -434,13 +437,17 @@ public class CandidatesBar extends FrameLayout {
                 preeditView.setVisibility(GONE);
                 candidateContainer.setGravity(Gravity.CENTER_VERTICAL);
                 populateCandidates(candidates, /*englishStyle=*/true,
-                        hasEnglishInput ? snap.englishBuffer : null);
+                        hasEnglishInput ? snap.englishBuffer : null,
+                        MAX_STRIP_CANDIDATES);
             } else {
                 preeditView.setVisibility(VISIBLE);
                 preeditView.setText(stateActive ? buildPreedit(snap, state) : "");
                 // CN: pin candidates to top so they hug the preedit row.
                 candidateContainer.setGravity(Gravity.TOP);
-                populateCandidates(candidates, /*englishStyle=*/false, null);
+                populateCandidates(candidates, /*englishStyle=*/false, null,
+                        isSingleT9Syllable(snap)
+                                ? MAX_SINGLE_SYLLABLE_CANDIDATES
+                                : MAX_STRIP_CANDIDATES);
             }
         } else {
             showIdle();
@@ -588,8 +595,21 @@ public class CandidatesBar extends FrameLayout {
     private List<DecodeResult> lastRenderedCandidates;
     private boolean lastRenderedPickerMode;
 
-    private void populateCandidates(List<DecodeResult> candidates) {
-        populateCandidates(candidates, false, null);
+    private static boolean isSingleT9Syllable(InputKernel.Snapshot snap) {
+        if (snap == null || snap.chineseLayout != ChineseLayout.T9
+                || snap.state == null || !snap.state.selections.isEmpty()
+                || snap.state.lettersEnd != 0 || snap.state.buffer.isEmpty()
+                || snap.state.buffer.length() > 6
+                || snap.state.buffer.indexOf('\'') >= 0) {
+            return false;
+        }
+        for (InputKernel.PinyinAlt alt : snap.pinyinAlts) {
+            if (alt != null && alt.digitCount == snap.state.buffer.length()
+                    && alt.units != null && alt.units.indexOf('\'') < 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void setPaddingIfChanged(View view, int left, int top, int right, int bottom) {
@@ -615,11 +635,12 @@ public class CandidatesBar extends FrameLayout {
      */
     private void populateCandidates(List<DecodeResult> candidates,
                                     boolean englishStyle,
-                                    String englishBuffer) {
+                                    String englishBuffer,
+                                    int stripLimit) {
         boolean hasBufferCell = englishStyle && englishBuffer != null
                 && !englishBuffer.isEmpty();
         int candCount = candidates == null
-                ? 0 : Math.min(candidates.size(), MAX_STRIP_CANDIDATES);
+                ? 0 : Math.min(candidates.size(), stripLimit);
         int totalCells = candCount + (hasBufferCell ? 1 : 0);
         this.activeCandidateCount = totalCells;
         // Symbol list (1 key): spread the symbols over the whole row so the
