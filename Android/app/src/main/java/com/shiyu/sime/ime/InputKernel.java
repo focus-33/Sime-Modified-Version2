@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 6;
+    private static final int PERSONAL_COMPOSE_MAX = 2;
 
     /** Number of predictions / completions to request. */
     private static final int PREDICTION_LIMIT = 10;
@@ -1793,7 +1793,7 @@ public class InputKernel {
                         || (boundaries.contains(at) && boundaries.contains(afterStart)); // [PD-V5]
                 if (aligned && beforeDigits >= 0 && beforeDigits <= digits.length()
                         && afterStart <= typedCode.length()) {
-                    int made = 0; // [PD-V5] at most two sentences per entry position
+                    int made = 0; // [PD-V5] at most one sentence per entry position
                     String prefixDigits = digits.substring(0, beforeDigits);
                     String suffixDigits = typedCode.substring(afterStart);
                     DecodeResult[] prefixes;
@@ -1821,9 +1821,9 @@ public class InputKernel {
                                     segmentPersonalPinyin(entry.pinyin), suffix.units);
                             DecodeResult composed = new DecodeResult(text, units, consumedInput);
                             if (seenKeys.add(candidateKey(composed))) { output.add(composed); made++; }
-                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 2) break; // [PD-V5]
+                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 1) break; // [PD-V5]
                         }
-                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 2) break; // [PD-V5]
+                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 1) break; // [PD-V5]
                     }
                 }
                 at = typedCode.indexOf(entryCode, at + 1);
