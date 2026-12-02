@@ -62,6 +62,21 @@ public final class ContextualSelectionMemory {
         load();
     }
 
+    /** Forget every learned choice that involves a deleted personal-dictionary entry. */
+    public synchronized int removeInvolving(String entryText, String entryPinyin) {
+        int removed = 0;
+        java.util.Iterator<Entry> it = entries.values().iterator();
+        while (it.hasNext()) {
+            Entry e = it.next();
+            if (PersonalEntryMatcher.involves(e.text, e.pinyin, entryText, entryPinyin)) {
+                it.remove();
+                removed++;
+            }
+        }
+        if (removed > 0) save();
+        return removed;
+    }
+
     /** Convenience overload for callers/tests without token-sequence context. */
     public synchronized void learn(String pinyin, String text, int[] precedingContext) {
         learn(pinyin, text, precedingContext, new int[0], new int[0]);

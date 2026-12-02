@@ -318,6 +318,7 @@ public class PickerPanelView extends KeyboardView {
         InputFeedbacks.wireClick(del, () -> {
             if (activeTab == Tab.QUICK_PHRASE) {
                 phraseStore.removeAt(idx);
+                com.shiyu.sime.SimeService.notifyPersonalDictionaryChanged();
             } else {
                 clipboardStore.removeAt(idx);
             }

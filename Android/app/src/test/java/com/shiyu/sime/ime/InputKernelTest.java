@@ -914,6 +914,44 @@ public class InputKernelTest {
         assertEquals(9, candidates().get(0).consumed);
     }
 
+    // [PD-V5]
+    @Test
+    public void userTuningCanMoveAPersonalDictionaryCandidate() throws Exception {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        decoder.putNumSentence("", "54", r("里", "li", 2));
+        File f = File.createTempFile("tuning", ".txt");
+        f.deleteOnExit();
+        kernel.setTuning(new com.shiyu.sime.ime.engine.CandidateTuning(f));
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertEquals("屐", candidates().get(0).text);
+
+        kernel.onCandidateAction(0, InputKernel.CandidateAction.MOVE_DOWN);
+        assertEquals("里", candidates().get(0).text);
+        assertEquals("屐", candidates().get(1).text);
+
+        kernel.onCandidateAction(1, InputKernel.CandidateAction.MOVE_UP);
+        assertEquals("屐", candidates().get(0).text);
+    }
+
+    // [PD-V5]
+    @Test
+    public void personalDictionaryDoesNotComposeAtPositionsTheDecoderNeverUses() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        // The decoder reads 5426 as "lian"; "ji" (54) would start inside it.
+        decoder.putNumSentence("", "54265", r("连", "lian", 4));
+        decoder.putNumSentence("", "9464", r("应", "ying", 4));
+        decoder.putNumSentence("", "5426", r("怜", "lian", 4));
+
+        for (char digit : "94645426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+
+        assertTrue(candidates().stream().noneMatch(c -> c.text.contains("屐")));
+    }
+
     @Test
     public void personalDictionaryMatchesManuallyConfirmedSyllablesInsideLongT9Input() {
         kernel.setChineseLayout(ChineseLayout.T9);

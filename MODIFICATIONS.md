@@ -202,3 +202,19 @@
 
 - 已进行 Java 源文件语法扫描，未发现语法解析错误；XML Manifest 可解析。
 - 当前环境没有 Android SDK `android.jar`，压缩包也没有 `gradle-wrapper.jar`，因此无法执行 Gradle 单元测试、Android 编译或 native JNI 链接。必须在项目原有 GitHub Actions 环境构建 APK，并在 Pixel 3 上验证触摸映射、大小写锁定、跨 App 提交学习及自学习文件导入。
+
+## v5 修改（改动处带 `[PD-V5]` 标记，基于“回退包”状态）
+
+1. **个人字典词条的优先级可调整**：升序/降序/移动到首位/移动到末尾的规则原来只作用于引擎解码出的普通候选，
+   学习记忆、个人字典词条都不受影响，所以“降序”“移到首位”表现不正常。现在规则作用于最终候选列表的全部候选
+   （`InputKernel.decode` 末尾的 `tuning.apply(out)`）。个人字典词条仍是初始高优先级，学习记忆仍按使用次数排序，但都可被用户调整。
+2. **删除词条同步取消相关学习**：删除后立即刷新输入内核里的个人字典并清空解码缓存（原来要等键盘重新弹出才更新，
+   这就是“删除后候选依旧、强行停止后才消失”的原因）；同时清除整句记忆、上下文选择记忆、涉及该词的排序规则
+   （`PersonalEntryMatcher`、各存储类的 `removeInvolving` / `removeRulesInvolving`、`QuickPhraseStore.drainRemoved`、
+   `SimeService.notifyPersonalDictionaryChanged`、`InputKernel.purgePersonalEntry`）。
+3. **长句乱拼的 8 字候选**：数字输入中词条原来可以从任何位置拼接（如“ji”=54 落在“lian”的“li”上），再配上任意前后缀，
+   生成几十条非法候选并排在最前。现在词条的起止位置必须是解码器自己使用的音节边界，每个位置最多 2 条，总数最多 6 条
+   （`PERSONAL_COMPOSE_MAX`）。
+4. 测试：`userTuningCanMoveAPersonalDictionaryCandidate`、`personalDictionaryDoesNotComposeAtPositionsTheDecoderNeverUses`、`PersonalEntryPurgeTest`。
+
+验证限制：环境无 javac / Android SDK，未编译、未运行测试。

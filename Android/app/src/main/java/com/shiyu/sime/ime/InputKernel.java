@@ -39,6 +39,8 @@ public class InputKernel {
     private static final int EXTRA_SENTENCES = 0;
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
+    /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
+    private static final int PERSONAL_COMPOSE_MAX = 6;
 
     /** Number of predictions / completions to request. */
     private static final int PREDICTION_LIMIT = 10;
@@ -224,6 +226,28 @@ public class InputKernel {
 
     private void clearDecodeCache() {
         decodeCache.clear();
+    }
+
+    // [PD-V5] delete-entry cleanup: forget what was learned from a removed entry
+    public void purgePersonalEntry(QuickPhraseStore.Entry removed) {
+        if (removed == null || removed.text.isEmpty() || removed.pinyin.isEmpty()) return;
+        final String text = removed.text;
+        final String pinyin = removed.pinyin;
+        engineRunner.post(() -> {
+            if (learnedSentenceStore != null) learnedSentenceStore.removeInvolving(text, pinyin);
+            if (contextualSelectionMemory != null) {
+                contextualSelectionMemory.removeInvolving(text, pinyin);
+            }
+            if (tuning != null) tuning.removeRulesInvolving(text, pinyin);
+            for (int i = pendingContextChoices.size() - 1; i >= 0; i--) {
+                PendingContextChoice choice = pendingContextChoices.get(i);
+                if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                        choice.text, choice.pinyin, text, pinyin)) {
+                    pendingContextChoices.remove(i);
+                }
+            }
+            clearDecodeCache();
+        });
     }
 
     /** Replace the user dictionary snapshot without blocking the UI thread. */
@@ -1388,8 +1412,22 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
             addConfirmedPersonalDictionaryCompositions(start, typedDigits,
                     consumedInput, personalCandidates, seenKeys);
+            // [PD-V5] Only compose where the entry lines up with syllable boundaries the
+            // decoder itself uses; otherwise T9 digits match entries at nonsense places
+            // (e.g. "ji" = 54 inside "lian") and flood the list with bad sentences.
+            java.util.Set<Integer> boundaries = new java.util.HashSet<>();
+            for (DecodeResult r : raw) {
+                if (r == null || r.units == null || r.units.isEmpty()) continue;
+                int pos = 0;
+                boundaries.add(0);
+                for (String u : r.units.split("'")) {
+                    if (u.isEmpty()) continue;
+                    pos += u.length();
+                    boundaries.add(pos);
+                }
+            }
             addPersonalDictionaryCompositions(start, typedDigits, typedCode,
-                    consumedInput, personalCandidates, seenKeys);
+                    consumedInput, boundaries, personalCandidates, seenKeys);
         }
         if (!typedCode.isEmpty()) {
             for (QuickPhraseStore.Entry entry : personalDictionary) {
@@ -1458,6 +1496,10 @@ public class InputKernel {
         }
         out.addAll(personalCandidates);
         out.addAll(decoded);
+        // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
+        // including learned and personal-dictionary ones. They start with high priority
+        // but are no longer immune to the user's own adjustments.
+        if (tuning != null) out = new ArrayList<>(tuning.apply(out));
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
@@ -1734,11 +1776,11 @@ public class InputKernel {
     }
 
     private void addPersonalDictionaryCompositions(String start, String digits,
-            String typedCode, int consumedInput, List<DecodeResult> output,
-            java.util.Set<String> seenKeys) {
+            String typedCode, int consumedInput, java.util.Set<Integer> boundaries,
+            List<DecodeResult> output, java.util.Set<String> seenKeys) {
         String fixedCode = encodeT9(start.replace("'", ""));
         for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (output.size() >= PERSONAL_MAX) break;
+            if (output.size() >= PERSONAL_COMPOSE_MAX) break; // [PD-V5]
             if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
             String entryCode = encodeT9(entry.pinyin);
             if (entryCode.isEmpty() || entryCode.length() >= typedCode.length()) continue;
@@ -1747,8 +1789,11 @@ public class InputKernel {
             while (at >= 0) {
                 int beforeDigits = at - fixedCode.length();
                 int afterStart = at + entryCode.length();
-                if (beforeDigits >= 0 && beforeDigits <= digits.length()
+                boolean aligned = boundaries.isEmpty()
+                        || (boundaries.contains(at) && boundaries.contains(afterStart)); // [PD-V5]
+                if (aligned && beforeDigits >= 0 && beforeDigits <= digits.length()
                         && afterStart <= typedCode.length()) {
+                    int made = 0; // [PD-V5] at most two sentences per entry position
                     String prefixDigits = digits.substring(0, beforeDigits);
                     String suffixDigits = typedCode.substring(afterStart);
                     DecodeResult[] prefixes;
@@ -1775,10 +1820,10 @@ public class InputKernel {
                             String units = joinUnits(prefix.units,
                                     segmentPersonalPinyin(entry.pinyin), suffix.units);
                             DecodeResult composed = new DecodeResult(text, units, consumedInput);
-                            if (seenKeys.add(candidateKey(composed))) output.add(composed);
-                            if (output.size() >= PERSONAL_MAX) break;
+                            if (seenKeys.add(candidateKey(composed))) { output.add(composed); made++; }
+                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 2) break; // [PD-V5]
                         }
-                        if (output.size() >= PERSONAL_MAX) break;
+                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 2) break; // [PD-V5]
                     }
                 }
                 at = typedCode.indexOf(entryCode, at + 1);
