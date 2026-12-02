@@ -112,7 +112,6 @@ public class QuickPhraseEditActivity extends Activity {
         QuickPhraseStore store = new QuickPhraseStore(this);
         if (editIndex >= 0) store.updateAt(editIndex, text, pinyin);
         else store.add(text, pinyin);
-        SimeService.notifyPersonalDictionaryChanged();
         finish();
     }
 

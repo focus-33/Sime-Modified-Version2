@@ -82,21 +82,6 @@ public final class LearnedSentenceStore {
         save();
     }
 
-    /** Forget every learned sentence that involves a deleted personal-dictionary entry. */
-    public synchronized int removeInvolving(String entryText, String entryPinyin) {
-        int removed = 0;
-        java.util.Iterator<Entry> it = entries.values().iterator();
-        while (it.hasNext()) {
-            Entry e = it.next();
-            if (PersonalEntryMatcher.involves(e.text, e.pinyin, entryText, entryPinyin)) {
-                it.remove();
-                removed++;
-            }
-        }
-        if (removed > 0) save();
-        return removed;
-    }
-
     /** Return exact-code matches, most frequently selected first. */
     public synchronized List<Entry> find(String layout, String code) {
         List<Entry> found = new ArrayList<>();
