@@ -224,3 +224,10 @@
    `tappedSyllableThatDiffersFromEntryReadingHidesExactEntry`、`PersonalEntryPurgeTest`。
 
 验证限制：当前环境没有 javac / Android SDK，**未编译、未运行测试**，只做了人工通读检查，请用 GitHub Actions 构建并实机确认。
+
+## v4 修正（所有改动处带 `[PD-V4]` 标记）
+
+- 上一轮把“长句中自动拼接词条”整个删掉，并且点音节后只剩“整句拼接”（要求后面的数字也能完整解码，真实引擎里常常不出现）。
+- 现在：`PERSONAL_PROACTIVE_LONG_COMPOSE`（`InputKernel` 顶部，默认 `false`）控制是否恢复 v3 的自动拼接，改成 `true` 即恢复旧行为。
+- 重新加入 `[PD-V4-PARTIAL]` 半截候选：点选音节后，给出“已解码前缀 + 词条”（如 应怜屐），不依赖后面数字能否解码。
+- 在文件里搜索 `PD-V4` 可找到本轮全部改动处。

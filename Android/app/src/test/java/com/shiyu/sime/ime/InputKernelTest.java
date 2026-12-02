@@ -930,6 +930,29 @@ public class InputKernelTest {
         assertTrue(candidates().stream().anyMatch(c -> "屐齿".equals(c.text) && c.consumed == 5));
     }
 
+    // [PD-V4-PARTIAL]
+    @Test
+    public void tappedSyllablesGivePartialSentenceEndingAtTheDictionaryWord() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        decoder.putSentence("ying'lian", r("应怜", "ying'lian", 9));
+        decoder.putT9PinyinSyllables("9464", "ying");
+        decoder.putT9PinyinSyllables("5426", "lian");
+        decoder.putT9PinyinSyllables("54", "ji");
+
+        for (char d : "9464".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        for (char d : "5426".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        for (char d : "54".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        // The remaining digits cannot be decoded at all; the tapped entry must still show.
+        for (char d : "244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        assertTrue(candidates().stream().anyMatch(c -> "应怜屐".equals(c.text) && c.consumed == 12));
+    }
+
     @Test
     public void personalDictionaryPrefixWordsAreNotOfferedWithoutTappedSyllable() {
         kernel.setChineseLayout(ChineseLayout.T9);

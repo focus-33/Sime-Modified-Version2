@@ -39,6 +39,12 @@ public class InputKernel {
     private static final int EXTRA_SENTENCES = 0;
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
+    /**
+     * [PD-V4] false (requested): personal-dictionary words do not join long sentences
+     * on their own. Set to true to get the v3 behaviour back (entries are composed
+     * into any long digit input without tapping syllables).
+     */
+    private static final boolean PERSONAL_PROACTIVE_LONG_COMPOSE = false;
 
     /** Number of predictions / completions to request. */
     private static final int PREDICTION_LIMIT = 10;
@@ -232,6 +238,7 @@ public class InputKernel {
      * and ranking rules that involve the entry's word with its reading are
      * removed, and pending choices that mention it are dropped.
      */
+    // [PD-V4] delete-entry cleanup
     public void purgePersonalEntry(QuickPhraseStore.Entry removed) {
         if (removed == null || removed.text.isEmpty() || removed.pinyin.isEmpty()) return;
         final String text = removed.text;
@@ -1420,8 +1427,13 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
             addConfirmedPersonalDictionaryCompositions(start, typedDigits,
                     consumedInput, personalCandidates, seenKeys);
+            if (PERSONAL_PROACTIVE_LONG_COMPOSE) { // [PD-V4]
+                addPersonalDictionaryCompositions(start, typedDigits, typedCode,
+                        consumedInput, personalCandidates, seenKeys);
+            }
         }
         if (!typedCode.isEmpty()) {
+            // [PD-V4] confirmed syllables must agree with the entry's reading
             String[] confirmedSyllables = (chineseLayout == ChineseLayout.T9
                     && start != null && !start.isEmpty())
                     ? splitConfirmedPinyin(start) : new String[0];
@@ -1573,12 +1585,18 @@ public class InputKernel {
             // prefix. Decode the pinyin on either side and any remaining digits.
             for (int at = 0; at + phrase.length <= fixed.length; at++) {
                 if (!matchesSyllables(fixed, at, phrase, 0, phrase.length)) continue;
-                if (!allManual(manual, at, phrase.length)) continue;
+                if (!allManual(manual, at, phrase.length)) continue; // [PD-V4]
                 String prefixPinyin = joinSyllableRange(fixed, 0, at);
                 String suffixPinyin = joinSyllableRange(
                         fixed, at + phrase.length, fixed.length);
                 addComposedPersonalResult(entry, segmented, prefixPinyin,
                         suffixPinyin, digits, consumedInput, output, seenKeys);
+                // [PD-V4-PARTIAL] decoded prefix + tapped entry, stopping at the entry
+                if (at > 0) {
+                    addComposedPartialPersonalResult(entry, segmented, prefixPinyin,
+                            consumedForLetters(PinyinUtil.countRealChars(prefixPinyin)
+                                    + entry.pinyin.length()), consumedInput, output, seenKeys);
+                }
                 if (output.size() >= PERSONAL_MAX) return;
             }
 
@@ -1588,7 +1606,7 @@ public class InputKernel {
                 int fixedCount = fixed.length - at;
                 if (fixedCount >= phrase.length) continue;
                 if (!matchesSyllables(fixed, at, phrase, 0, fixedCount)) continue;
-                if (!allManual(manual, at, fixedCount)) continue;
+                if (!allManual(manual, at, fixedCount)) continue; // [PD-V4]
                 String remainingReading = joinSyllableRange(
                         phrase, fixedCount, phrase.length);
                 String remainingCode = encodeT9(remainingReading.replace("'", ""));
@@ -1597,6 +1615,12 @@ public class InputKernel {
                 String suffixDigits = digits.substring(remainingCode.length());
                 addComposedPersonalResult(entry, segmented, prefixPinyin,
                         "", suffixDigits, consumedInput, output, seenKeys);
+                // [PD-V4-PARTIAL]
+                if (at > 0 && !suffixDigits.isEmpty()) {
+                    addComposedPartialPersonalResult(entry, segmented, prefixPinyin,
+                            consumedForLetters(PinyinUtil.countRealChars(prefixPinyin)
+                                    + entry.pinyin.length()), consumedInput, output, seenKeys);
+                }
                 if (output.size() >= PERSONAL_MAX) return;
             }
         }
@@ -1633,6 +1657,7 @@ public class InputKernel {
      * Which syllables of the confirmed prefix were tapped by the user in the
      * left syllable panel (as opposed to being guessed by the decoder).
      */
+    // [PD-V4] which confirmed syllables were tapped by the user
     private boolean[] manualSyllableFlags(int count) {
         boolean[] flags = new boolean[Math.max(0, count)];
         int selected = state.selectedLength();
@@ -1661,6 +1686,7 @@ public class InputKernel {
      * they can be picked inside a long sentence. Nothing is added for input the
      * user has not fixed this way.
      */
+    // [PD-V4] word-level entries after a tapped syllable
     private void addPersonalPrefixCandidates(String start, String digits, int sel,
             List<DecodeResult> output, java.util.Set<String> seenKeys) {
         if (personalDictionary.isEmpty() || start == null || start.isEmpty()) return;
@@ -1698,6 +1724,26 @@ public class InputKernel {
         for (DecodeResult r : found) {
             if (output.size() >= PERSONAL_MAX) return;
             output.add(r);
+        }
+    }
+
+    // [PD-V4-PARTIAL] "decoded prefix + tapped dictionary word", ending right after the word.
+    private void addComposedPartialPersonalResult(QuickPhraseStore.Entry entry,
+            String entryPinyin, String prefixPinyin, int consumedEnd, int consumedInput,
+            List<DecodeResult> output, java.util.Set<String> seenKeys) {
+        if (prefixPinyin.isEmpty() || consumedEnd <= 0 || consumedEnd >= consumedInput) return;
+        int expected = PinyinUtil.countRealChars(prefixPinyin);
+        int added = 0;
+        for (DecodeResult prefix : decoder.decodeSentence(prefixPinyin, 8)) {
+            if (added >= 3 || output.size() >= PERSONAL_MAX) return;
+            if (prefix == null || prefix.text == null || prefix.text.isEmpty()
+                    || prefix.units == null
+                    || PinyinUtil.countRealChars(prefix.units) != expected) continue;
+            String text = prefix.text + entry.text;
+            if (tuning != null && tuning.isBlocked(text)) continue;
+            DecodeResult partial = new DecodeResult(text,
+                    joinUnits(prefix.units, entryPinyin, ""), consumedEnd);
+            if (seenKeys.add(candidateKey(partial))) { output.add(partial); added++; }
         }
     }
 
@@ -1767,6 +1813,61 @@ public class InputKernel {
             result.append(syllables[i]);
         }
         return result.toString();
+    }
+
+    // [PD-V4] Old behaviour (v3): compose entries into long digit input on their own.
+    // Only runs when PERSONAL_PROACTIVE_LONG_COMPOSE is true.
+    private void addPersonalDictionaryCompositions(String start, String digits,
+            String typedCode, int consumedInput, List<DecodeResult> output,
+            java.util.Set<String> seenKeys) {
+        String fixedCode = encodeT9(start.replace("'", ""));
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (output.size() >= PERSONAL_MAX) break;
+            if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
+            String entryCode = encodeT9(entry.pinyin);
+            if (entryCode.isEmpty() || entryCode.length() >= typedCode.length()) continue;
+            int from = Math.max(0, fixedCode.length());
+            int at = typedCode.indexOf(entryCode, from);
+            while (at >= 0) {
+                int beforeDigits = at - fixedCode.length();
+                int afterStart = at + entryCode.length();
+                if (beforeDigits >= 0 && beforeDigits <= digits.length()
+                        && afterStart <= typedCode.length()) {
+                    String prefixDigits = digits.substring(0, beforeDigits);
+                    String suffixDigits = typedCode.substring(afterStart);
+                    DecodeResult[] prefixes;
+                    if (beforeDigits == 0) {
+                        prefixes = new DecodeResult[]{new DecodeResult("", start, 0)};
+                    } else {
+                        prefixes = decoder.decodeNumSentence(start, prefixDigits, 8);
+                    }
+                    DecodeResult[] suffixes = suffixDigits.isEmpty()
+                            ? new DecodeResult[]{new DecodeResult("", "", 0)}
+                            : decoder.decodeNumSentence("", suffixDigits, 8);
+                    for (DecodeResult prefix : prefixes) {
+                        int prefixInputLength = start.length() + beforeDigits;
+                        if (beforeDigits > 0 && (prefix.consumed != prefixInputLength
+                                || prefix.units == null
+                                || PinyinUtil.countRealChars(prefix.units) != fixedCode.length() + beforeDigits)) continue;
+                        for (DecodeResult suffix : suffixes) {
+                            if (!suffixDigits.isEmpty() && (suffix.consumed != suffixDigits.length()
+                                    || suffix.units == null
+                                    || PinyinUtil.countRealChars(suffix.units) != suffixDigits.length())) continue;
+                            String text = (prefix.text == null ? "" : prefix.text)
+                                    + entry.text + (suffix.text == null ? "" : suffix.text);
+                            if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
+                            String units = joinUnits(prefix.units,
+                                    segmentPersonalPinyin(entry.pinyin), suffix.units);
+                            DecodeResult composed = new DecodeResult(text, units, consumedInput);
+                            if (seenKeys.add(candidateKey(composed))) output.add(composed);
+                            if (output.size() >= PERSONAL_MAX) break;
+                        }
+                        if (output.size() >= PERSONAL_MAX) break;
+                    }
+                }
+                at = typedCode.indexOf(entryCode, at + 1);
+            }
+        }
     }
 
     /** Restore syllable separators for dictionary readings stored in compact form. */
