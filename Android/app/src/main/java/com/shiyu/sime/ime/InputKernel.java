@@ -284,6 +284,8 @@ public class InputKernel {
 
     /** Token IDs of each selection, parallel with state.selections. */
     private final List<int[]> selectionTokenIds = new ArrayList<>();
+    /** [PD-V9] Character count of each selection, parallel to selectionTokenIds. */
+    private final List<Integer> selectionCharCounts = new ArrayList<>();
 
     /** English keyboard buffer (not yet committed). */
     private final StringBuilder englishBuffer = new StringBuilder();
@@ -976,6 +978,9 @@ public class InputKernel {
                 if (!selectionTokenIds.isEmpty()) {
                     selectionTokenIds.remove(selectionTokenIds.size() - 1);
                 }
+                if (!selectionCharCounts.isEmpty()) {
+                    selectionCharCounts.remove(selectionCharCounts.size() - 1);
+                }
             }
         } else if (!state.buffer.isEmpty()) {
             // No action on the stack — drop the last char of buffer. If
@@ -994,6 +999,9 @@ public class InputKernel {
             removeLastPendingContextChoice();
             if (!selectionTokenIds.isEmpty()) {
                 selectionTokenIds.remove(selectionTokenIds.size() - 1);
+            }
+            if (!selectionCharCounts.isEmpty()) {
+                selectionCharCounts.remove(selectionCharCounts.size() - 1);
             }
         }
 
@@ -1036,7 +1044,7 @@ public class InputKernel {
             String out = state.committedText();
             learnCompletedSentence(out);
             flushPendingContextChoices();
-            queueNativeLearning(state.contextIdsArray(), c.tokenIds);
+            queueNativeLearning(singleCharOrContext(c), c.tokenIds); // [PD-V9]
             fireCommitText(out);
             resetAll();
         } else {
@@ -1167,6 +1175,7 @@ public class InputKernel {
         }
         state.select(tradTextOf(c), c.units, c.consumed);
         selectionTokenIds.add(c.tokenIds);
+        selectionCharCounts.add(c.text == null ? 0 : c.text.codePointCount(0, c.text.length()));
         if (state.fullySelected()) {
             String out = state.committedText();
             learnCompletedSentence(out);
@@ -1178,10 +1187,18 @@ public class InputKernel {
             // pieces after it are not fed to the engine's user-history model: their context
             // would wrongly be the word before the gap (e.g. 齿 right after 怜), which later
             // makes the model glue learned fragments ("齿印苍苔") onto unrelated words.
+            // [PD-V9] The engine's user-history model counts each learned token (unigram) and
+            // the adjacency between consecutive picks (bigram). A single character picked on
+            // its own, or anything after a personal-dictionary gap, is learned with an EMPTY
+            // context: its use frequency is kept, but no false "previous word -> this word"
+            // link is created, so chains of single characters no longer glue into new sentences.
             boolean afterGap = false;
-            for (int[] selTokens : selectionTokenIds) {
+            for (int i = 0; i < selectionTokenIds.size(); i++) {
+                int[] selTokens = selectionTokenIds.get(i);
+                int chars = i < selectionCharCounts.size() ? selectionCharCounts.get(i) : 2;
                 if (selTokens == null || selTokens.length == 0) afterGap = true;
-                if (!afterGap) queueNativeLearning(state.contextIdsArray(), selTokens);
+                int[] ctx = (afterGap || chars < 2) ? new int[0] : state.contextIdsArray();
+                queueNativeLearning(ctx, selTokens);
                 state.pushContext(selTokens);
             }
             fireCommitText(out);
@@ -1196,7 +1213,7 @@ public class InputKernel {
     private void onPredictionPickInternal(int index) {
         if (index < 0 || index >= candidates.size()) return;
         DecodeResult c = candidates.get(index);
-        queueNativeLearning(state.contextIdsArray(), c.tokenIds);
+        queueNativeLearning(singleCharOrContext(c), c.tokenIds); // [PD-V9]
         state.pushContext(c.tokenIds);
         commitPredictionText(tradTextOf(c));
         showPredictions(false);
@@ -2059,6 +2076,12 @@ public class InputKernel {
     }
 
     /** Queue native language-model learning in the same transaction as the visible text. */
+    /** [PD-V9] Empty context (frequency only) for a single character, else the real context. */
+    private int[] singleCharOrContext(DecodeResult c) {
+        int chars = c.text == null ? 0 : c.text.codePointCount(0, c.text.length());
+        return chars < 2 ? new int[0] : state.contextIdsArray();
+    }
+
     private void queueNativeLearning(int[] context, int[] tokens) {
         if (privateField || context == null || tokens == null || tokens.length == 0) return;
         final int[] contextCopy = context.clone();
@@ -2153,6 +2176,7 @@ public class InputKernel {
         clearDecodeCache();
         state.reset();
         selectionTokenIds.clear();
+        selectionCharCounts.clear();
         pendingContextChoices.clear();
         pinyinAlts = Collections.emptyList();
         topUnits = "";
@@ -2214,6 +2238,7 @@ public class InputKernel {
         clearDecodeCache();
         state.reset();
         selectionTokenIds.clear();
+        selectionCharCounts.clear();
         pendingContextChoices.clear();
         candidates = Collections.emptyList();
         pinyinAlts = Collections.emptyList();
