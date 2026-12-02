@@ -1416,8 +1416,13 @@ public class InputKernel {
             // decoder itself uses; otherwise T9 digits match entries at nonsense places
             // (e.g. "ji" = 54 inside "lian") and flood the list with bad sentences.
             java.util.Set<Integer> boundaries = new java.util.HashSet<>();
+            boolean sawFullSentence = false;
             for (DecodeResult r : raw) {
                 if (r == null || r.units == null || r.units.isEmpty()) continue;
+                // [PD-V5b] Only sentences that cover the whole input define boundaries;
+                // short partial words (e.g. "ying'li") would let entries land inside "lian".
+                if (r.consumed + startStripped < consumedInput) continue;
+                sawFullSentence = true;
                 int pos = 0;
                 boundaries.add(0);
                 for (String u : r.units.split("'")) {
@@ -1426,6 +1431,9 @@ public class InputKernel {
                     boundaries.add(pos);
                 }
             }
+            // [PD-V5b] The decoder returned results but no whole-input sentence: no safe
+            // boundaries exist, so compose nothing (-1 never matches a position).
+            if (raw.length > 0 && !sawFullSentence) boundaries.add(-1);
             addPersonalDictionaryCompositions(start, typedDigits, typedCode,
                     consumedInput, boundaries, personalCandidates, seenKeys);
         }
@@ -1793,7 +1801,7 @@ public class InputKernel {
                         || (boundaries.contains(at) && boundaries.contains(afterStart)); // [PD-V5]
                 if (aligned && beforeDigits >= 0 && beforeDigits <= digits.length()
                         && afterStart <= typedCode.length()) {
-                    int made = 0; // [PD-V5] at most one sentence per entry position
+                    int made = 0; // [PD-V5] at most two sentences per entry position
                     String prefixDigits = digits.substring(0, beforeDigits);
                     String suffixDigits = typedCode.substring(afterStart);
                     DecodeResult[] prefixes;
