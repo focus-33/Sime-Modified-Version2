@@ -1829,9 +1829,9 @@ public class InputKernel {
                                     segmentPersonalPinyin(entry.pinyin), suffix.units);
                             DecodeResult composed = new DecodeResult(text, units, consumedInput);
                             if (seenKeys.add(candidateKey(composed))) { output.add(composed); made++; }
-                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 1) break; // [PD-V5]
+                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 0) break; // [PD-V5]
                         }
-                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 1) break; // [PD-V5]
+                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 0) break; // [PD-V5]
                     }
                 }
                 at = typedCode.indexOf(entryCode, at + 1);
