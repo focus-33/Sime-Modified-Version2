@@ -218,3 +218,16 @@
 4. 测试：`userTuningCanMoveAPersonalDictionaryCandidate`、`personalDictionaryDoesNotComposeAtPositionsTheDecoderNeverUses`、`PersonalEntryPurgeTest`。
 
 验证限制：环境无 javac / Android SDK，未编译、未运行测试。
+
+## v6（`[PD-V6]`）
+长句中个人字典词条改为“替换解码器最佳整句中同读音的一段”（只对 2 字以上词条、每个词条最多 1 条、总数最多 2 条），
+不再用任意前缀/后缀混搭，因此不再出现“屐吃”“屐池”“印了屐齿印苍苔”这类拼接词。单字词条只作为自身出现，或在点选音节后使用。
+
+## v7（`[PD-V7]`）
+设置 → 键盘 新增“清除记忆”：清空整句记忆（LearnedSentenceStore）和选词记忆（ContextualSelectionMemory）。
+注意“清除排序”只清除升降序/移到首位/屏蔽规则，不清除这两类记忆。
+
+## v8（`[PD-V8]`）
+逐字选字上屏时，个人字典词条（如“屐”）没有词表编号，句子中间出现空缺。空缺之前的片段照常学习；空缺之后的片段
+不再送入引擎的用户历史模型，选词记忆的上下文/右侧上下文也在空缺处中断。避免学到“怜→齿”“齿→印→苍→苔”之类
+跨越空缺的假相邻关系，导致第二次输入时混出“应建立齿印苍苔”这类候选。

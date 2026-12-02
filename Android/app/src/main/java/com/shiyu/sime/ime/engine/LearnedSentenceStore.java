@@ -82,6 +82,12 @@ public final class LearnedSentenceStore {
         save();
     }
 
+    /** [PD-V7] Forget every learned sentence. */
+    public synchronized void clear() {
+        entries.clear();
+        save();
+    }
+
     /** Forget every learned sentence that involves a deleted personal-dictionary entry. */
     public synchronized int removeInvolving(String entryText, String entryPinyin) {
         int removed = 0;

@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 0;
+    private static final int PERSONAL_COMPOSE_MAX = 2;
 
     /** Number of predictions / completions to request. */
     private static final int PREDICTION_LIMIT = 10;
@@ -226,6 +226,11 @@ public class InputKernel {
 
     private void clearDecodeCache() {
         decodeCache.clear();
+    }
+
+    /** [PD-V7] Drop cached candidate lists after learned data was cleared. */
+    public void clearCaches() {
+        engineRunner.post(() -> { clearDecodeCache(); redecodeAndPublish(); });
     }
 
     // [PD-V5] delete-entry cleanup: forget what was learned from a removed entry
@@ -1168,8 +1173,15 @@ public class InputKernel {
             flushPendingContextChoices();
             // Queue each selection in turn so the engine's per-call context
             // matches what the user actually saw at pick time.
+            // [PD-V8] A selection without token ids (a personal-dictionary word such as 屐)
+            // leaves a gap in the sentence. Pieces BEFORE the gap are learned as usual, but
+            // pieces after it are not fed to the engine's user-history model: their context
+            // would wrongly be the word before the gap (e.g. 齿 right after 怜), which later
+            // makes the model glue learned fragments ("齿印苍苔") onto unrelated words.
+            boolean afterGap = false;
             for (int[] selTokens : selectionTokenIds) {
-                queueNativeLearning(state.contextIdsArray(), selTokens);
+                if (selTokens == null || selTokens.length == 0) afterGap = true;
+                if (!afterGap) queueNativeLearning(state.contextIdsArray(), selTokens);
                 state.pushContext(selTokens);
             }
             fireCommitText(out);
@@ -1412,30 +1424,10 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && !typedCode.isEmpty()) {
             addConfirmedPersonalDictionaryCompositions(start, typedDigits,
                     consumedInput, personalCandidates, seenKeys);
-            // [PD-V5] Only compose where the entry lines up with syllable boundaries the
-            // decoder itself uses; otherwise T9 digits match entries at nonsense places
-            // (e.g. "ji" = 54 inside "lian") and flood the list with bad sentences.
-            java.util.Set<Integer> boundaries = new java.util.HashSet<>();
-            boolean sawFullSentence = false;
-            for (DecodeResult r : raw) {
-                if (r == null || r.units == null || r.units.isEmpty()) continue;
-                // [PD-V5b] Only sentences that cover the whole input define boundaries;
-                // short partial words (e.g. "ying'li") would let entries land inside "lian".
-                if (r.consumed + startStripped < consumedInput) continue;
-                sawFullSentence = true;
-                int pos = 0;
-                boundaries.add(0);
-                for (String u : r.units.split("'")) {
-                    if (u.isEmpty()) continue;
-                    pos += u.length();
-                    boundaries.add(pos);
-                }
-            }
-            // [PD-V5b] The decoder returned results but no whole-input sentence: no safe
-            // boundaries exist, so compose nothing (-1 never matches a position).
-            if (raw.length > 0 && !sawFullSentence) boundaries.add(-1);
-            addPersonalDictionaryCompositions(start, typedDigits, typedCode,
-                    consumedInput, boundaries, personalCandidates, seenKeys);
+            // [PD-V6] Entries join a long sentence only by replacing the same-reading
+            // words of the decoder's own best whole-input sentence (no new word mixing).
+            addPersonalReplacementInTopSentence(raw, startStripped, consumedInput,
+                    personalCandidates, seenKeys);
         }
         if (!typedCode.isEmpty()) {
             for (QuickPhraseStore.Entry entry : personalDictionary) {
@@ -1783,58 +1775,55 @@ public class InputKernel {
         return result.toString();
     }
 
-    private void addPersonalDictionaryCompositions(String start, String digits,
-            String typedCode, int consumedInput, java.util.Set<Integer> boundaries,
-            List<DecodeResult> output, java.util.Set<String> seenKeys) {
-        String fixedCode = encodeT9(start.replace("'", ""));
+    /**
+     * [PD-V6] Take the decoder's best sentence that covers the whole input. If a
+     * multi-character dictionary entry has exactly the reading of some run of its
+     * syllables, offer the sentence with that run replaced by the entry
+     * (ying'lian'ji'chi'yin'cang'tai -> 应怜屐齿印苍苔). Single-character entries are
+     * not composed this way (they would produce nonsense such as 屐吃); they appear
+     * as their own word, or after the user taps the syllable. At most one sentence
+     * per entry and PERSONAL_COMPOSE_MAX in total.
+     */
+    private void addPersonalReplacementInTopSentence(DecodeResult[] raw, int startStripped,
+            int consumedInput, List<DecodeResult> output, java.util.Set<String> seenKeys) {
+        if (personalDictionary.isEmpty() || raw == null) return;
+        DecodeResult top = null;
+        for (DecodeResult r : raw) {
+            if (r == null || r.text == null || r.text.isEmpty()
+                    || r.units == null || r.units.isEmpty()) continue;
+            if (r.consumed + startStripped < consumedInput) continue;
+            top = r;
+            break;
+        }
+        if (top == null) return;
+        java.util.List<String> unitList = new ArrayList<>();
+        for (String u : top.units.split("'")) if (!u.isEmpty()) unitList.add(u);
+        int[] chars = new int[top.text.codePointCount(0, top.text.length())];
+        for (int i = 0, off = 0; i < chars.length; i++) {
+            chars[i] = top.text.codePointAt(off);
+            off += Character.charCount(chars[i]);
+        }
+        if (chars.length != unitList.size()) return;
+        String[] syllables = unitList.toArray(new String[0]);
+        int added = 0;
         for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (output.size() >= PERSONAL_COMPOSE_MAX) break; // [PD-V5]
+            if (added >= PERSONAL_COMPOSE_MAX || output.size() >= PERSONAL_COMPOSE_MAX) return;
             if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
-            String entryCode = encodeT9(entry.pinyin);
-            if (entryCode.isEmpty() || entryCode.length() >= typedCode.length()) continue;
-            int from = Math.max(0, fixedCode.length());
-            int at = typedCode.indexOf(entryCode, from);
-            while (at >= 0) {
-                int beforeDigits = at - fixedCode.length();
-                int afterStart = at + entryCode.length();
-                boolean aligned = boundaries.isEmpty()
-                        || (boundaries.contains(at) && boundaries.contains(afterStart)); // [PD-V5]
-                if (aligned && beforeDigits >= 0 && beforeDigits <= digits.length()
-                        && afterStart <= typedCode.length()) {
-                    int made = 0; // [PD-V5] at most two sentences per entry position
-                    String prefixDigits = digits.substring(0, beforeDigits);
-                    String suffixDigits = typedCode.substring(afterStart);
-                    DecodeResult[] prefixes;
-                    if (beforeDigits == 0) {
-                        prefixes = new DecodeResult[]{new DecodeResult("", start, 0)};
-                    } else {
-                        prefixes = decoder.decodeNumSentence(start, prefixDigits, 8);
-                    }
-                    DecodeResult[] suffixes = suffixDigits.isEmpty()
-                            ? new DecodeResult[]{new DecodeResult("", "", 0)}
-                            : decoder.decodeNumSentence("", suffixDigits, 8);
-                    for (DecodeResult prefix : prefixes) {
-                        int prefixInputLength = start.length() + beforeDigits;
-                        if (beforeDigits > 0 && (prefix.consumed != prefixInputLength
-                                || prefix.units == null
-                                || PinyinUtil.countRealChars(prefix.units) != fixedCode.length() + beforeDigits)) continue;
-                        for (DecodeResult suffix : suffixes) {
-                            if (!suffixDigits.isEmpty() && (suffix.consumed != suffixDigits.length()
-                                    || suffix.units == null
-                                    || PinyinUtil.countRealChars(suffix.units) != suffixDigits.length())) continue;
-                            String text = (prefix.text == null ? "" : prefix.text)
-                                    + entry.text + (suffix.text == null ? "" : suffix.text);
-                            if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
-                            String units = joinUnits(prefix.units,
-                                    segmentPersonalPinyin(entry.pinyin), suffix.units);
-                            DecodeResult composed = new DecodeResult(text, units, consumedInput);
-                            if (seenKeys.add(candidateKey(composed))) { output.add(composed); made++; }
-                            if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 0) break; // [PD-V5]
-                        }
-                        if (output.size() >= PERSONAL_COMPOSE_MAX || made >= 0) break; // [PD-V5]
-                    }
-                }
-                at = typedCode.indexOf(entryCode, at + 1);
+            int entryChars = entry.text.codePointCount(0, entry.text.length());
+            String[] phrase = segmentPersonalPinyin(entry.pinyin).split("'");
+            if (entryChars < 2 || entryChars != phrase.length) continue;
+            for (int i = 0; i + phrase.length <= syllables.length; i++) {
+                if (!matchesSyllables(syllables, i, phrase, 0, phrase.length)) continue;
+                StringBuilder text = new StringBuilder();
+                for (int k = 0; k < i; k++) text.appendCodePoint(chars[k]);
+                text.append(entry.text);
+                for (int k = i + phrase.length; k < chars.length; k++) text.appendCodePoint(chars[k]);
+                String sentence = text.toString();
+                if (sentence.equals(top.text)) break;
+                if (tuning != null && tuning.isBlocked(sentence)) break;
+                DecodeResult composed = new DecodeResult(sentence, top.units, consumedInput);
+                if (seenKeys.add(candidateKey(composed))) { output.add(composed); added++; }
+                break;
             }
         }
     }
@@ -2111,7 +2100,7 @@ public class InputKernel {
         for (int i = choiceIndex + 1;
                 i < pendingContextChoices.size() && count < result.length; i++) {
             int[] tokens = pendingContextChoices.get(i).tokenIds;
-            if (tokens == null) continue;
+            if (tokens == null || tokens.length == 0) break; // [PD-V8] gap ends the right context
             for (int token : tokens) {
                 result[count++] = token;
                 if (count == result.length) break;
@@ -2130,7 +2119,8 @@ public class InputKernel {
     private int[] currentLearningContext() {
         List<Integer> ids = new ArrayList<>(state.contextIds);
         for (int[] selected : selectionTokenIds) {
-            if (selected == null) continue;
+            // [PD-V8] a selection without token ids breaks the context chain
+            if (selected == null || selected.length == 0) { ids.clear(); continue; }
             for (int token : selected) ids.add(token);
         }
         int keep = Math.min(2, ids.size());

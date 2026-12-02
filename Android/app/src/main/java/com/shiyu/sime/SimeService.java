@@ -71,10 +71,11 @@ public class SimeService extends InputMethodService
         kernel = new InputKernel(new TunedDecoder(
                 new FuzzyPinyinDecoder(new SimeEngineDecoder(engine)), tuning));
         kernel.setTuning(tuning);
-        kernel.setLearnedSentenceStore(
-                new LearnedSentenceStore(new File(rankDir, "learned_sentences.txt")));
-        kernel.setContextualSelectionMemory(new ContextualSelectionMemory(
-                new File(rankDir, "contextual_selection_memory.txt")));
+        learnedSentences = new LearnedSentenceStore(new File(rankDir, "learned_sentences.txt"));
+        contextualMemory = new ContextualSelectionMemory(
+                new File(rankDir, "contextual_selection_memory.txt"));
+        kernel.setLearnedSentenceStore(learnedSentences);
+        kernel.setContextualSelectionMemory(contextualMemory);
         engine.setOnReadyListener(kernel::onEngineReady);
         kernel.setPersonalDictionary(
                 new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
@@ -126,6 +127,18 @@ public class SimeService extends InputMethodService
             }
             if (!stillThere) kernel.purgePersonalEntry(removed);
         }
+    }
+
+    private LearnedSentenceStore learnedSentences;
+    private ContextualSelectionMemory contextualMemory;
+
+    /** [PD-V7] Forget learned sentences and selection memory (settings: 清除记忆). */
+    public static void clearLearnedMemory() {
+        SimeService service = instance;
+        if (service == null) return;
+        if (service.learnedSentences != null) service.learnedSentences.clear();
+        if (service.contextualMemory != null) service.contextualMemory.clear();
+        if (service.kernel != null) service.kernel.clearCaches();
     }
 
     /** Called after the dictionary was edited, so a deletion takes effect at once. */

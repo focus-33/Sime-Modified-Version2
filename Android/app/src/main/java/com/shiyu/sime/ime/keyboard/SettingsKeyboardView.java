@@ -119,7 +119,11 @@ public class SettingsKeyboardView extends KeyboardView {
             CandidateTuning t = CandidateTuning.shared();
             if (t != null) t.clear();
         });
-        SettingsNode keyboardCat = SettingsNode.category("键盘", qwerty, t9, resetRank);
+        // [PD-V7] 清除排序 only clears up/down/first/block rules. This also forgets
+        // learned sentences and word-choice memory.
+        SettingsNode resetMemory = SettingsNode.leaf("清除记忆",
+                () -> com.shiyu.sime.SimeService.clearLearnedMemory());
+        SettingsNode keyboardCat = SettingsNode.category("键盘", qwerty, t9, resetRank, resetMemory);
         // Panel openers use toggle() with a fixed false selector so the
         // tap doesn't auto-exit settings (which would race the panel
         // mode switch and bounce us back to CHINESE). Highlight stays off.

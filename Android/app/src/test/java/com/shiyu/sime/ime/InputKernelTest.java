@@ -902,13 +902,14 @@ public class InputKernelTest {
         kernel.setChineseLayout(ChineseLayout.T9);
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("你好", "nihao")));
-        decoder.putNumSentence("", "32", r("大", "da", 2));
-        decoder.putNumSentence("", "43", r("个", "ge", 2));
+        decoder.putNumSentence("", "326442643",
+                r("大你号个", "da'ni'hao'ge", 9));
 
         for (char digit : "326442643".toCharArray()) {
             kernel.onKey(SimeKey.digit(digit));
         }
 
+        // [PD-V6] The entry replaces the same-reading run of the decoder's own sentence.
         assertFalse(candidates().isEmpty());
         assertEquals("大你好个", candidates().get(0).text);
         assertEquals(9, candidates().get(0).consumed);
