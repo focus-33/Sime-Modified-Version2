@@ -247,9 +247,12 @@ public final class TunedDecoder implements Decoder {
      * -6.0 to -5.5 to also catch borderline cases such as 佛教还目标 at -5.75). They are removed, not just
      * moved back.
      */
-    static final float NONSENSE_PER_SYLLABLE = -5.5f;
+    // [PD-V13] Stricter on purpose: when no legal sentence exists the engine must not invent
+    // one; the user picks the words instead. Was -5.5 for 3..8 syllables. Real sentences
+    // measured at -3.4 or better. Raise toward -3.4 to hide more, lower toward -5.5 to hide less.
+    static final float NONSENSE_PER_SYLLABLE = -4.5f;
     private static final int NONSENSE_MIN_SYLLABLES = 3;
-    private static final int NONSENSE_MAX_SYLLABLES = 8;
+    private static final int NONSENSE_MAX_SYLLABLES = 12;
 
     /**
      * Removes, among the candidates that cover the whole input:
