@@ -251,7 +251,7 @@ public final class TunedDecoder implements Decoder {
     // one; the user picks the words instead. Was -5.5 for 3..8 syllables. Real sentences
     // measured at -3.4 or better. Raise toward -3.4 to hide more, lower toward -5.5 to hide less.
     static final float NONSENSE_PER_SYLLABLE = -4.0f;
-    private static final int NONSENSE_MIN_SYLLABLES = 3;
+    private static final int NONSENSE_MIN_SYLLABLES = 2;
     private static final int NONSENSE_MAX_SYLLABLES = 12;
 
     /**
