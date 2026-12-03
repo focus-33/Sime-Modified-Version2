@@ -44,6 +44,20 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     private InputKernel.Snapshot lastSnapshot = null;
     /** When true, the keyboard slot is occupied by {@link #expandedView}. */
     private boolean expanded = false;
+    /** [PD-V14] Delay between picking in the "more candidates" panel and closing it. */
+    private static final long EXPANDED_CLOSE_DELAY_MS = 250;
+    private boolean expandedCloseScheduled = false;
+    private final Runnable expandedCloseRunnable = new Runnable() {
+        @Override public void run() {
+            expandedCloseScheduled = false;
+            setExpanded(false);
+        }
+    };
+
+    private void cancelExpandedClose() {
+        expandedCloseScheduled = false;
+        removeCallbacks(expandedCloseRunnable);
+    }
     /** Service-supplied hide callback. The bar's ∨ idle button routes here. */
     private Runnable onHideRequest = () -> {};
 
@@ -112,6 +126,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
      * a keyboard rebuild here also discards nested settings/picker UI state.
      */
     public void resetTransientPanels() {
+        cancelExpandedClose(); // [PD-V14]
         expanded = false;
         candidatesBar.setExpanded(false);
         removeExpandedView();
@@ -154,7 +169,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
         // If the buffer cleared (e.g., the user committed) while the
         // expanded grid was open, collapse back to the keyboard before
         // re-rendering anything.
-        if (expanded && (state == null || state.isEmpty())) {
+        if (expanded && (state == null || state.isEmpty()) && !expandedCloseScheduled) { // [PD-V14]
             setExpanded(false);
         }
 
@@ -189,6 +204,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     }
 
     private void setExpanded(boolean want) {
+        cancelExpandedClose(); // [PD-V14]
         if (want == expanded) return;
         expanded = want;
         candidatesBar.setExpanded(expanded);
@@ -243,6 +259,10 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                     // the top, regardless of the page viewed in the old list.
                     expandedView.resetMainScrollOnNextRender();
                     kernel.onCandidatePick(idx);
+                    // [PD-V14] Close the panel 250 ms after the pick so the choice is seen.
+                    cancelExpandedClose();
+                    expandedCloseScheduled = true;
+                    postDelayed(expandedCloseRunnable, EXPANDED_CLOSE_DELAY_MS);
                 }
                 @Override public void onCandidateLongPress(int idx, View anchor) {
                     showCandidateMenu(idx, anchor);
