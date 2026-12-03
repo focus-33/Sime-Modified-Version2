@@ -119,6 +119,21 @@ public final class LearnedSentenceStore {
         return found;
     }
 
+    /** [PD-V11] Learned entries whose reading (apostrophes ignored) is exactly {@code compact}. */
+    public synchronized List<Entry> findByPinyin(String layout, String compact) {
+        List<Entry> found = new ArrayList<>();
+        if (empty(layout) || empty(compact)) return found;
+        String wanted = compact.replace("'", "").toLowerCase();
+        for (Entry e : entries.values()) {
+            if (!layout.equals(e.layout) || e.pinyin == null) continue;
+            if (wanted.equals(e.pinyin.replace("'", "").toLowerCase())) found.add(e);
+        }
+        found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()
+                .thenComparing(Comparator.comparingLong((Entry e) -> e.updatedAt).reversed()));
+        if (found.size() > MAX_MATCHES) return new ArrayList<>(found.subList(0, MAX_MATCHES));
+        return found;
+    }
+
     /**
      * Recover the exact code originally typed, reversing T9 syllable/fallback
      * substitutions from the newest action to the oldest without mutating state.

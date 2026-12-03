@@ -245,3 +245,13 @@
 - `engine-src/src/sime.cc`：原来只有“整段输入全是数字”时才保留全部单字（越过 NodeSize=60 的剪枝），
   现在“已确定的字母音节”同样保留，所以“屐”这类生僻字能出现在候选里。
 - 注意：这个改动需要重新编译原生引擎（GitHub Actions 会从 engine-src 编译）。
+
+## v11（`[PD-V11]`）
+1. **修复点选音节被忽略的问题**：先选字、再点音节时，已选文字后残留的分隔符让“第几个音节”多算了一位，
+   点选没有被识别，候选区仍是引擎的普通推测（鸡翅、疾驰、家、加……）。新增 `manualPickSyllableIndex`，
+   `manualSyllableFlags` 与 `matchesManualPinyinPicks` 都改用它。
+2. **连续点选多个音节时给出整词**：从开头起连续点选了 k 个音节（如 ji、chi），候选依次为：
+   该读音下学过的词（如连续输入过的“屐齿”）→ 个人字典中读音相同的词 → 引擎的 k 音节词 → 第一个音节的全部单字。
+   新增 `LearnedSentenceStore.findByPinyin`。
+3. **学习方式回到 v5**：新增开关 `NATIVE_LEARNING_V9`（默认 `false`）。`false` 时引擎的用户历史学习与 v5 完全相同
+   （每次选择都带真实上下文）；改为 `true` 才启用 v9 的“单字不带上下文”学习。

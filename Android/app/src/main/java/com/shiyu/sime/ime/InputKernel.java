@@ -40,7 +40,13 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 2;
+    private static final int PERSONAL_COMPOSE_MAX = 0;
+    /**
+     * [PD-V11] false = original (v5) learning: every pick is learned with its real context.
+     * true = v9 behaviour: single characters and picks after a personal-dictionary gap are
+     * learned without context (frequency only, no adjacency).
+     */
+    private static final boolean NATIVE_LEARNING_V9 = false;
 
     /** Number of predictions / completions to request. */
     private static final int PREDICTION_LIMIT = 10;
@@ -234,36 +240,72 @@ public class InputKernel {
     }
 
     /**
-     * [PD-V10] Candidates for a manually tapped first syllable: personal-dictionary entries
-     * whose reading is exactly that syllable, then every character the engine knows for it.
+     * [PD-V10/V11] The first undecided syllable(s) were tapped in the left panel, so they are as
+     * certain as full-keyboard input. Let k be the number of consecutive tapped syllables from
+     * the start. Candidates, in this order: words the user learned for exactly that reading,
+     * personal-dictionary entries with exactly that reading (or the first syllable alone),
+     * engine words of exactly k syllables, then every character of the first syllable.
      * Returns null when the first undecided syllable was not tapped by the user.
      */
     private List<DecodeResult> tappedSyllableCandidates(String start, int startStripped) {
         String[] fixed = splitConfirmedPinyin(start);
-        if (fixed.length == 0 || fixed[0].isEmpty()) return null;
+        if (fixed.length == 0) return null;
         boolean[] manual = manualSyllableFlags(fixed.length);
-        if (!manual[0]) return null;
-        String syllable = fixed[0].toLowerCase(java.util.Locale.ROOT);
-        int consumed = consumedForLetters(syllable.length());
-        if (consumed <= 0) return null;
+        int k = 0;
+        while (k < fixed.length && manual[k]) k++;
+        if (k == 0) return null;
+        String[] run = new String[k];
+        StringBuilder compactBuilder = new StringBuilder();
+        for (int i = 0; i < k; i++) {
+            run[i] = fixed[i].toLowerCase(java.util.Locale.ROOT);
+            if (run[i].isEmpty()) return null;
+            compactBuilder.append(run[i]);
+        }
+        String compact = compactBuilder.toString();
+        String joined = String.join("'", run);
+        int consumedRun = consumedForLetters(compact.length());
+        int consumedFirst = consumedForLetters(run[0].length());
+        if (consumedRun <= 0 || consumedFirst <= 0) return null;
 
         List<DecodeResult> list = new ArrayList<>();
         java.util.HashSet<String> seenTexts = new java.util.HashSet<>();
+
+        if (!privateField && learnedSentenceStore != null) {
+            for (LearnedSentenceStore.Entry e
+                    : learnedSentenceStore.findByPinyin(learnedLayoutId(), compact)) {
+                if (tuning != null && tuning.isBlocked(e.text)) continue;
+                if (seenTexts.add(e.text)) list.add(new DecodeResult(e.text, joined, consumedRun));
+            }
+        }
         for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (entry.text.isEmpty() || !syllable.equals(entry.pinyin)) continue;
+            if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(entry.text)) continue;
-            if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, syllable, consumed));
+            if (entry.pinyin.equals(compact)) {
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, joined, consumedRun));
+            } else if (k > 1 && entry.pinyin.equals(run[0])) {
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, run[0], consumedFirst));
+            }
         }
-        DecodeResult[] chars = decoder.decodeNumSentence(syllable, "", 0);
-        for (DecodeResult r : chars) {
+        List<DecodeResult> words = new ArrayList<>();
+        List<DecodeResult> chars = new ArrayList<>();
+        for (DecodeResult r : decoder.decodeNumSentence(joined, "", 0)) {
             if (r == null || r.text == null || r.text.isEmpty()) continue;
-            if (r.text.codePointCount(0, r.text.length()) != 1) continue;
-            if (r.consumed != syllable.length()) continue;
             if (tuning != null && tuning.isBlocked(r.text)) continue;
-            if (!seenTexts.add(r.text)) continue;
-            list.add(new DecodeResult(r.text, syllable, consumed, r.tokenIds,
-                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+            int count = r.text.codePointCount(0, r.text.length());
+            if (count == k && r.consumed == joined.length()) {
+                if (seenTexts.add(r.text)) {
+                    words.add(new DecodeResult(r.text, joined, consumedRun, r.tokenIds,
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                }
+            } else if (count == 1 && r.consumed == run[0].length()) {
+                if (seenTexts.add(r.text)) {
+                    chars.add(new DecodeResult(r.text, run[0], consumedFirst, r.tokenIds,
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                }
+            }
         }
+        list.addAll(words);
+        list.addAll(chars);
         return list.isEmpty() ? null : list;
     }
 
@@ -1231,7 +1273,8 @@ public class InputKernel {
                 int[] selTokens = selectionTokenIds.get(i);
                 int chars = i < selectionCharCounts.size() ? selectionCharCounts.get(i) : 2;
                 if (selTokens == null || selTokens.length == 0) afterGap = true;
-                int[] ctx = (afterGap || chars < 2) ? new int[0] : state.contextIdsArray();
+                int[] ctx = (NATIVE_LEARNING_V9 && (afterGap || chars < 2))
+                        ? new int[0] : state.contextIdsArray();
                 queueNativeLearning(ctx, selTokens);
                 state.pushContext(selTokens);
             }
@@ -1598,13 +1641,7 @@ public class InputKernel {
             hasManual = true;
             int selected = state.selectedLength();
             if (action.start < selected) continue;
-            int index = 0;
-            // action.start points before an automatically inserted separator.
-            // Include that separator when the pick created one, otherwise later
-            // manual syllables are incorrectly attributed to the previous slot.
-            int actionEnd = action.start + (action.leadingSeparator ? 1 : 0);
-            int end = Math.min(actionEnd, state.buffer.length());
-            for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+            int index = manualPickSyllableIndex(action); // [PD-V11]
             if (index >= syllables.length || !syllables[index].equals(
                     action.pickedLetters.toLowerCase(java.util.Locale.ROOT))) return false;
         }
@@ -1663,6 +1700,22 @@ public class InputKernel {
     }
 
     /**
+     * [PD-V11] Syllable index (0 = first undecided syllable) of a left-panel pick. Orphan
+     * separators right after the already selected text (left over from earlier picks) must
+     * not be counted, otherwise a syllable tapped after choosing characters is attributed
+     * to the wrong slot and the tap is ignored.
+     */
+    private int manualPickSyllableIndex(InputAction action) {
+        int selected = state.selectedLength();
+        int end = Math.min(action.start + (action.leadingSeparator ? 1 : 0), state.buffer.length());
+        int i = selected;
+        while (i < end && state.buffer.charAt(i) == '\'') i++;
+        int index = 0;
+        for (; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+        return index;
+    }
+
+    /**
      * [PD-V10] Which syllables of the confirmed prefix were tapped by the user in the
      * left syllable panel (as opposed to being guessed by the decoder).
      */
@@ -1672,10 +1725,7 @@ public class InputKernel {
         for (InputAction action : state.undoStack) {
             if (action.type != InputAction.Type.MANUAL_PINYIN_PICK) continue;
             if (action.start < selected) continue;
-            int actionEnd = action.start + (action.leadingSeparator ? 1 : 0);
-            int end = Math.min(actionEnd, state.buffer.length());
-            int index = 0;
-            for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+            int index = manualPickSyllableIndex(action); // [PD-V11]
             if (index < flags.length) flags[index] = true;
         }
         return flags;
@@ -2141,7 +2191,7 @@ public class InputKernel {
     /** [PD-V9] Empty context (frequency only) for a single character, else the real context. */
     private int[] singleCharOrContext(DecodeResult c) {
         int chars = c.text == null ? 0 : c.text.codePointCount(0, c.text.length());
-        return chars < 2 ? new int[0] : state.contextIdsArray();
+        return (NATIVE_LEARNING_V9 && chars < 2) ? new int[0] : state.contextIdsArray();
     }
 
     private void queueNativeLearning(int[] context, int[] tokens) {
