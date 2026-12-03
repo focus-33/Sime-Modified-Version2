@@ -764,7 +764,10 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // NodeSize pruning. Common syllables can have a long character tail; a
     // low-frequency but valid character must remain reachable by scrolling.
     std::vector<Link> full_single_char_edges;
-    if (start.empty() && !nums.empty() && nums.find('\'') == std::string_view::npos) {
+    // [PD-V10] Also when the whole input is a syllable the user fixed as letters
+    // (start non-empty, nums empty): the candidate list for a tapped syllable must
+    // reach every character, including rare ones cut by NodeSize.
+    if ((!start.empty() || !nums.empty()) && nums.find('\'') == std::string_view::npos) {
         for (const auto& edge : net[0].es) {
             if (edge.id == NotToken || edge.english || edge.expansion
                     || edge.end != total) continue;

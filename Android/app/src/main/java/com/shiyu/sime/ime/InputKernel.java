@@ -233,6 +233,40 @@ public class InputKernel {
         engineRunner.post(() -> { clearDecodeCache(); redecodeAndPublish(); });
     }
 
+    /**
+     * [PD-V10] Candidates for a manually tapped first syllable: personal-dictionary entries
+     * whose reading is exactly that syllable, then every character the engine knows for it.
+     * Returns null when the first undecided syllable was not tapped by the user.
+     */
+    private List<DecodeResult> tappedSyllableCandidates(String start, int startStripped) {
+        String[] fixed = splitConfirmedPinyin(start);
+        if (fixed.length == 0 || fixed[0].isEmpty()) return null;
+        boolean[] manual = manualSyllableFlags(fixed.length);
+        if (!manual[0]) return null;
+        String syllable = fixed[0].toLowerCase(java.util.Locale.ROOT);
+        int consumed = consumedForLetters(syllable.length());
+        if (consumed <= 0) return null;
+
+        List<DecodeResult> list = new ArrayList<>();
+        java.util.HashSet<String> seenTexts = new java.util.HashSet<>();
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry.text.isEmpty() || !syllable.equals(entry.pinyin)) continue;
+            if (tuning != null && tuning.isBlocked(entry.text)) continue;
+            if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, syllable, consumed));
+        }
+        DecodeResult[] chars = decoder.decodeNumSentence(syllable, "", 0);
+        for (DecodeResult r : chars) {
+            if (r == null || r.text == null || r.text.isEmpty()) continue;
+            if (r.text.codePointCount(0, r.text.length()) != 1) continue;
+            if (r.consumed != syllable.length()) continue;
+            if (tuning != null && tuning.isBlocked(r.text)) continue;
+            if (!seenTexts.add(r.text)) continue;
+            list.add(new DecodeResult(r.text, syllable, consumed, r.tokenIds,
+                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+        }
+        return list.isEmpty() ? null : list;
+    }
+
     // [PD-V5] delete-entry cleanup: forget what was learned from a removed entry
     public void purgePersonalEntry(QuickPhraseStore.Entry removed) {
         if (removed == null || removed.text.isEmpty() || removed.pinyin.isEmpty()) return;
@@ -1513,6 +1547,15 @@ public class InputKernel {
         }
         out.addAll(personalCandidates);
         out.addAll(decoded);
+        // [PD-V10] The first undecided syllable was tapped in the left panel: it is as
+        // certain as full-keyboard input. Offer every character of that syllable (plus
+        // matching single-syllable personal-dictionary words) and nothing else; the
+        // engine's guesses wait until the user has chosen. Prediction of the following
+        // syllables resumes after this one is picked.
+        if (chineseLayout == ChineseLayout.T9 && !start.isEmpty()) {
+            List<DecodeResult> syllableOnly = tappedSyllableCandidates(start, startStripped);
+            if (syllableOnly != null) out = syllableOnly;
+        }
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
@@ -1617,6 +1660,25 @@ public class InputKernel {
                 if (output.size() >= PERSONAL_MAX) return;
             }
         }
+    }
+
+    /**
+     * [PD-V10] Which syllables of the confirmed prefix were tapped by the user in the
+     * left syllable panel (as opposed to being guessed by the decoder).
+     */
+    private boolean[] manualSyllableFlags(int count) {
+        boolean[] flags = new boolean[Math.max(0, count)];
+        int selected = state.selectedLength();
+        for (InputAction action : state.undoStack) {
+            if (action.type != InputAction.Type.MANUAL_PINYIN_PICK) continue;
+            if (action.start < selected) continue;
+            int actionEnd = action.start + (action.leadingSeparator ? 1 : 0);
+            int end = Math.min(actionEnd, state.buffer.length());
+            int index = 0;
+            for (int i = selected; i < end; i++) if (state.buffer.charAt(i) == '\'') index++;
+            if (index < flags.length) flags[index] = true;
+        }
+        return flags;
     }
 
     /** True while a left-panel syllable the user tapped is still inside the undecided input. */

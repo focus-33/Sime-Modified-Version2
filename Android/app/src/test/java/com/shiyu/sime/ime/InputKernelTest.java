@@ -915,6 +915,27 @@ public class InputKernelTest {
         assertEquals(9, candidates().get(0).consumed);
     }
 
+    // [PD-V10]
+    @Test
+    public void tappedSyllableOffersOnlyThatSyllablesCharacters() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        decoder.putT9PinyinSyllables("54", "ji");
+        decoder.putNumSentence("ji", "", r("几", "ji", 2), r("机", "ji", 2), r("鸡", "ji", 2));
+        decoder.putNumSentence("ji", "244", r("鸡翅", "ji'chi", 5));
+
+        for (char d : "54".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        for (char d : "244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        List<DecodeResult> list = candidates();
+        assertEquals("屐", list.get(0).text);
+        assertTrue(list.stream().anyMatch(c -> "几".equals(c.text)));
+        assertTrue(list.stream().allMatch(c -> c.text.codePointCount(0, c.text.length()) == 1));
+        assertTrue(list.stream().allMatch(c -> c.consumed == 2));
+    }
+
     // [PD-V5]
     @Test
     public void userTuningCanMoveAPersonalDictionaryCandidate() throws Exception {
