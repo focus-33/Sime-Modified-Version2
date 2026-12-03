@@ -1495,6 +1495,8 @@ public class InputKernel {
         }
 
         List<DecodeResult> learnedCandidates = new ArrayList<>();
+        // [PD-V15] words learned earlier, matched only at the start of longer input
+        List<DecodeResult> learnedPrefixCandidates = new ArrayList<>();
         List<DecodeResult> manualCandidates = new ArrayList<>();
         List<DecodeResult> personalCandidates = new ArrayList<>();
         List<DecodeResult> decoded = new ArrayList<>(raw.length);
@@ -1538,7 +1540,7 @@ public class InputKernel {
                 int consumed = consumedForLetters(entry.code.length());
                 if (consumed <= 0 || consumed >= consumedInput) continue;
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumed);
-                if (seenKeys.add(candidateKey(learned))) learnedCandidates.add(learned);
+                if (seenKeys.add(candidateKey(learned))) learnedPrefixCandidates.add(learned); // [PD-V15]
             }
         }
 
@@ -1621,6 +1623,14 @@ public class InputKernel {
         }
         out.addAll(personalCandidates);
         out.addAll(decoded);
+        // [PD-V15] Earlier-learned words that only cover the start of the input (e.g. a trained
+        // "和" while typing a whole sentence) must not push the engine's whole-input sentence
+        // down: they go right behind it, or first when there is no whole-input sentence.
+        if (!learnedPrefixCandidates.isEmpty()) {
+            int pos = learnedCandidates.size();
+            if (pos < out.size() && out.get(pos).consumed >= consumedInput) pos++;
+            out.addAll(Math.min(pos, out.size()), learnedPrefixCandidates);
+        }
         // [PD-V10] The first undecided syllable was tapped in the left panel: it is as
         // certain as full-keyboard input. Offer every character of that syllable (plus
         // matching single-syllable personal-dictionary words) and nothing else; the
