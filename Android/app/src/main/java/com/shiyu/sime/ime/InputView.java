@@ -45,7 +45,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     /** When true, the keyboard slot is occupied by {@link #expandedView}. */
     private boolean expanded = false;
     /** [PD-V14] Delay between picking in the "more candidates" panel and closing it. */
-    private static final long EXPANDED_CLOSE_DELAY_MS = 250;
+    private static final long EXPANDED_CLOSE_DELAY_MS = 150;
     private boolean expandedCloseScheduled = false;
     private final Runnable expandedCloseRunnable = new Runnable() {
         @Override public void run() {
