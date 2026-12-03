@@ -33,6 +33,8 @@ public final class T9Layout {
 
     public static final String ID_TOP_LEFT = "t9.topLeft";
     public static final String ID_ENTER    = "t9.enter";
+    /** [PD-V17] The ， / 。 key; given an id so its hold time can be set explicitly. */
+    public static final String ID_COMMA    = "t9.comma";
 
     private T9Layout() {}
 
@@ -94,6 +96,7 @@ public final class T9Layout {
                         // Icon shows both functions: tap = ，  long-press = 。
                         .key(KeyDef.function("", SimeKey.punctuation("，"))
                                 .icon(com.shiyu.sime.R.drawable.ic_key_comma_period)
+                                .id(ID_COMMA)
                                 .width(0.75f)
                                 .longPress(SimeKey.punctuation("。")))
                         .key(KeyDef.normal  ("空格", SimeKey.space())

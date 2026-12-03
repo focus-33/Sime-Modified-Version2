@@ -154,6 +154,9 @@ public class T9KeyboardView extends KeyboardView {
         KeyboardContainer centerBottom = new KeyboardContainer(getContext(), theme);
         centerBottom.setOnKeyEmitListener(this::emit);
         centerBottom.setLayout(T9Layout.buildCenterBottomRow());
+        // [PD-V17] The ， key's long press (。) uses the same shared hold time as the digit keys.
+        KeyView commaKey = centerBottom.findKeyById(T9Layout.ID_COMMA);
+        if (commaKey != null) commaKey.setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS);
         centerBlock.addView(centerBottom, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -178,7 +181,7 @@ public class T9KeyboardView extends KeyboardView {
 private void installDualStateHandlers() {
     KeyView topLeft = mainGrid.findKeyById(T9Layout.ID_TOP_LEFT);
     if (topLeft != null) {
-        topLeft.setLongPressDelayMs(250L);
+        topLeft.setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS); // [PD-V16]
         topLeft.setListener((def, action) -> {
             if (action == KeyView.KeyAction.LONG_PRESS) {
                 if (active) {
@@ -206,7 +209,7 @@ private void installDualStateHandlers() {
             final char keyDigit = digit;
             KeyView key = mainGrid.findKeyById("t9.digit." + keyDigit);
             if (key == null) continue;
-            key.setLongPressDelayMs(250L);
+            key.setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS); // [PD-V16]
             key.setListener((def, action) -> {
                 if (action == KeyView.KeyAction.LONG_PRESS) {
                     if (active) {

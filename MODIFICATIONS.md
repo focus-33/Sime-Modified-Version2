@@ -274,3 +274,12 @@
 ## v15（`[PD-V15]`）
 v12 的“学过的词在长输入开头复用”会把单字/短词（如练过的“和”）排到引擎的整句之前。现在它们排在整句之后
 （没有整句时才排第一），整段完全匹配的学过的句子仍排最前。
+
+## v16（`[PD-V16]`）
+英文（全键盘）面板长按输出数字/标点的时间是 `KeyView.LONG_PRESS_DELAY_MS`（300 毫秒，未单独覆盖）。
+九宫格里 1–9 键的长按原来写死为 250 毫秒，现改为引用同一个常量（300 毫秒）；逗号键（长按输出句号）本来就用这个默认值。
+以后只改 `KeyView.LONG_PRESS_DELAY_MS` 一处，三者同步。
+
+## v17（`[PD-V17]`）
+九宫格逗号键（长按输出句号）现在也显式引用 `KeyView.LONG_PRESS_DELAY_MS`：给它加了 id `T9Layout.ID_COMMA`，
+在 `T9KeyboardView` 里调用 `setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS)`。数值仍为 300 毫秒，只是不再依赖隐含的默认值。
