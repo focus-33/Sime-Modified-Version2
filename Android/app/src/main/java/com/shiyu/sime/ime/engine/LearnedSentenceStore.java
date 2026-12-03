@@ -119,6 +119,25 @@ public final class LearnedSentenceStore {
         return found;
     }
 
+    /**
+     * [PD-V12] Learned entries whose input code is a proper prefix of {@code typedCode} and which
+     * the user has confirmed at least {@code minUses} times. Longest code first, then most used.
+     */
+    public synchronized List<Entry> findPrefixes(String layout, String typedCode,
+                                                 int minUses, int limit) {
+        List<Entry> found = new ArrayList<>();
+        if (empty(layout) || empty(typedCode)) return found;
+        for (Entry e : entries.values()) {
+            if (!layout.equals(e.layout) || e.code == null) continue;
+            if (e.uses < minUses || e.code.length() >= typedCode.length()) continue;
+            if (typedCode.startsWith(e.code)) found.add(e);
+        }
+        found.sort(Comparator.comparingInt((Entry e) -> e.code.length()).reversed()
+                .thenComparing(Comparator.comparingInt((Entry e) -> e.uses).reversed()));
+        if (found.size() > limit) return new ArrayList<>(found.subList(0, limit));
+        return found;
+    }
+
     /** [PD-V11] Learned entries whose reading (apostrophes ignored) is exactly {@code compact}. */
     public synchronized List<Entry> findByPinyin(String layout, String compact) {
         List<Entry> found = new ArrayList<>();

@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 0;
+    private static final int PERSONAL_COMPOSE_MAX = 2;
     /**
      * [PD-V11] false = original (v5) learning: every pick is learned with its real context.
      * true = v9 behaviour: single characters and picks after a personal-dictionary gap are
@@ -274,6 +274,16 @@ public class InputKernel {
             for (LearnedSentenceStore.Entry e
                     : learnedSentenceStore.findByPinyin(learnedLayoutId(), compact)) {
                 if (tuning != null && tuning.isBlocked(e.text)) continue;
+                if (seenTexts.add(e.text)) list.add(new DecodeResult(e.text, joined, consumedRun));
+            }
+            // [PD-V12] Also match by the typed key code, in case a word was learned with a
+            // differently formatted reading: same keys, one character per tapped syllable.
+            for (LearnedSentenceStore.Entry e : learnedSentenceStore.find(
+                    learnedLayoutId(), encodeT9(compact))) {
+                if (e.text == null || e.text.codePointCount(0, e.text.length()) != k) continue;
+                if (tuning != null && tuning.isBlocked(e.text)) continue;
+                String ep = e.pinyin == null ? "" : e.pinyin.replace("'", "").toLowerCase();
+                if (!ep.isEmpty() && !ep.equals(compact)) continue;
                 if (seenTexts.add(e.text)) list.add(new DecodeResult(e.text, joined, consumedRun));
             }
         }
@@ -1508,6 +1518,27 @@ public class InputKernel {
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
                 if (seenKeys.add(key)) learnedCandidates.add(learned);
+            }
+            // [PD-V12] Words/phrases the user has confirmed at least twice are offered again at
+            // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
+            // Only entries whose reading agrees with syllables already fixed are used.
+            for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
+                    layoutId, typedCode.toLowerCase(), 2, 3)) {
+                if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                String entryLetters = entry.pinyin.replace("'", "");
+                boolean agrees = true;
+                for (int i = 0, n = Math.min(typedLetters.length(), entryLetters.length());
+                        i < n; i++) {
+                    if (Character.toLowerCase(typedLetters.charAt(i)) != entryLetters.charAt(i)) {
+                        agrees = false;
+                        break;
+                    }
+                }
+                if (!agrees) continue;
+                int consumed = consumedForLetters(entry.code.length());
+                if (consumed <= 0 || consumed >= consumedInput) continue;
+                DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumed);
+                if (seenKeys.add(candidateKey(learned))) learnedCandidates.add(learned);
             }
         }
 
