@@ -144,37 +144,21 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     }
 
     /**
-     * The dragged candidate leaves its slot and every candidate between it and the target slides
-     * one place toward the vacated slot, which opens a gap exactly where it would land.
+     * No movement: the dragged candidate's own slot is dimmed, and the candidate under the finger
+     * is blanked so the floating chip sits over an empty spot that shows where it would land.
      */
     private void showMovePreview(int from, int to) {
         resetMovePreview();
         View src = candidateCell(from);
         if (src != null) {
-            src.setAlpha(to >= 0 && to != from ? 0f : 0.25f);
+            src.setAlpha(0.25f);
             previewViews.add(src);
         }
-        if (src == null || to < 0 || to == from || Math.abs(to - from) > 80) return;
-        boolean forward = to < from; // dragged to an earlier slot: the others move one slot later
-        int first = forward ? to : from + 1;
-        int last = forward ? from - 1 : to;
-        int[] a = new int[2];
-        int[] b = new int[2];
-        for (int i = first; i <= last; i++) {
-            View cell = candidateCell(i);
-            View dest = candidateCell(forward ? i + 1 : i - 1);
-            if (cell == null || dest == null) continue;
-            cell.getLocationOnScreen(a);
-            dest.getLocationOnScreen(b);
-            float dx = b[0] - a[0];
-            float dy = b[1] - a[1];
-            if (Math.abs(dy) < cell.getHeight() / 2f) {
-                // Same row: slide by the dragged candidate's width so mixed widths still fit.
-                dx = (forward ? 1f : -1f) * src.getWidth();
-                dy = 0f;
-            }
-            cell.animate().translationX(dx).translationY(dy).setDuration(120).start();
-            previewViews.add(cell);
+        if (to < 0 || to == from) return;
+        View target = candidateCell(to);
+        if (target != null) {
+            target.setAlpha(0f);
+            previewViews.add(target);
         }
     }
 
