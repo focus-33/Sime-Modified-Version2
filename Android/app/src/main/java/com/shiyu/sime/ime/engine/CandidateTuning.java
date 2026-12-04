@@ -128,6 +128,21 @@ public final class CandidateTuning {
         addOp("P", idOf(view.get(idx + 1)), idOf(view.get(idx)));
     }
 
+    /**
+     * [PD-V18] Drag-and-drop: put the candidate at {@code from} at position {@code to} of the
+     * list the user is looking at. Moving forward needs one rule; moving back needs one rule per
+     * candidate it has to pass.
+     */
+    public synchronized void moveTo(List<DecodeResult> view, int from, int to) {
+        if (from < 0 || to < 0 || from >= view.size() || to >= view.size() || from == to) return;
+        String moved = idOf(view.get(from));
+        if (to < from) {
+            addOp("P", moved, idOf(view.get(to)));
+        } else {
+            for (int i = from + 1; i <= to; i++) addOp("P", idOf(view.get(i)), moved);
+        }
+    }
+
     /** 移动到首位. */
     public synchronized void moveToFirst(List<DecodeResult> view, int idx) {
         if (idx < 0 || idx >= view.size()) return;

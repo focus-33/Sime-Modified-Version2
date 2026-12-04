@@ -283,3 +283,13 @@ v12 的“学过的词在长输入开头复用”会把单字/短词（如练过
 ## v17（`[PD-V17]`）
 九宫格逗号键（长按输出句号）现在也显式引用 `KeyView.LONG_PRESS_DELAY_MS`：给它加了 id `T9Layout.ID_COMMA`，
 在 `T9KeyboardView` 里调用 `setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS)`。数值仍为 300 毫秒，只是不再依赖隐含的默认值。
+
+## v18（`[PD-V18]`）候选词拖动排序
+按住候选词 `KeyView.LONG_PRESS_DELAY_MS`（300 毫秒）后移动手指即开始拖动：被拖动的词以浮动小卡片跟随手指显示；
+松手在哪个候选词上，就把它移到那个位置（规则写入 `CandidateTuning`，与升序/降序同一套，可持久、可被其他规则调整）。
+- 拖到候选栏右侧的 ∨ 上，自动打开“更多候选词”面板（拖动不中断）。
+- 在面板的上/下边缘区域（各 40dp）停留，面板自动翻页（首次 0.4 秒，之后每 0.7 秒一页）。
+- 手指不动则仍然在 800 毫秒时出现原来的长按菜单；普通滑动仍是滚动。
+- 松手处没有候选词时取消，不做任何移动。
+新增 `CandidateDrag`；`CandidateTuning.moveTo`；`InputKernel.onCandidateMove`；`InputView` 提供拖动宿主；
+`CandidatesBar` / `ExpandedCandidatesView` 给候选格打索引标签并提供命中检测。

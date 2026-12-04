@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 2;
+    private static final int PERSONAL_COMPOSE_MAX = 0;
     /**
      * [PD-V11] false = original (v5) learning: every pick is learned with its real context.
      * true = v9 behaviour: single characters and picks after a personal-dictionary gap are
@@ -699,6 +699,19 @@ public class InputKernel {
                 case MOVE_LAST:  tuning.moveToLast(view, index); break;
                 case BLOCK:      tuning.block(view.get(index).text); break;
             }
+            clearDecodeCache();
+            redecodeAndPublish();
+        });
+    }
+
+    /** [PD-V18] Drag-and-drop: move the candidate at {@code from} to position {@code to}. */
+    public void onCandidateMove(int from, int to) {
+        engineRunner.post(() -> {
+            flushStaleDecode();
+            if (!canTuneCandidates()) return;
+            if (from < 0 || to < 0 || from >= candidates.size() || to >= candidates.size()
+                    || from == to) return;
+            tuning.moveTo(new ArrayList<>(candidates), from, to);
             clearDecodeCache();
             redecodeAndPublish();
         });

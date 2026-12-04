@@ -93,8 +93,47 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
         return candidatesBar;
     }
 
+    /** [PD-V18] Connects candidate dragging to the bar, the panel and the kernel. */
+    private final com.shiyu.sime.ime.candidates.CandidateDrag.Host dragHost =
+            new com.shiyu.sime.ime.candidates.CandidateDrag.Host() {
+        @Override public boolean canDrag() {
+            return kernel != null && kernel.canTuneCandidates();
+        }
+        @Override public int indexAt(float x, float y) {
+            int i = candidatesBar.indexAtRawPoint(x, y);
+            if (i < 0 && expanded && expandedView != null) i = expandedView.indexAtRawPoint(x, y);
+            return i;
+        }
+        @Override public boolean overExpandButton(float x, float y) {
+            return !expanded && candidatesBar.isOverExpandButton(x, y);
+        }
+        @Override public void expandPanel() {
+            if (!expanded) toggleExpanded();
+        }
+        @Override public int edgeDirection(float x, float y) {
+            return (expanded && expandedView != null) ? expandedView.edgeDirection(x, y) : 0;
+        }
+        @Override public void pageScroll(int direction) {
+            if (expanded && expandedView != null) expandedView.autoPage(direction);
+        }
+        @Override public void onMove(int from, int to) {
+            if (kernel != null) kernel.onCandidateMove(from, to);
+        }
+    };
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        com.shiyu.sime.ime.candidates.CandidateDrag.setHost(dragHost);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        com.shiyu.sime.ime.candidates.CandidateDrag.clearHost(dragHost);
+        super.onDetachedFromWindow();
+    }
+
     public void attach(InputKernel kernel, InputKernel.Snapshot initialSnapshot) {
         this.kernel = kernel;
+        com.shiyu.sime.ime.candidates.CandidateDrag.setHost(dragHost);
         this.lastSnapshot = initialSnapshot;
         candidatesBar.setListener(new CandidatesBar.Listener() {
             @Override public void onCandidateLongPress(int idx, View anchor) {

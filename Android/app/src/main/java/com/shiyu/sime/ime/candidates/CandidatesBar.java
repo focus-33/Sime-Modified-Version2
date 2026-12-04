@@ -727,6 +727,7 @@ public class CandidatesBar extends FrameLayout {
                         setPaddingIfChanged(tv, dp(12), dp(1), dp(12), dp(1));
                     }
                     tv.setBackground(null);
+                    tv.setTag(null); // [PD-V18] not a draggable candidate
                     if (boundClickTargets.get(i) != -2) {
                         InputFeedbacks.wireClick(tv,
                                 () -> listener.onEnglishLiteralCommit());
@@ -737,6 +738,7 @@ public class CandidatesBar extends FrameLayout {
                     int candIdx = hasBufferCell ? (i - 1) : i;
                     final int idx = candIdx;
                     DecodeResult c = candidates.get(candIdx);
+                    tv.setTag(englishStyle ? null : Integer.valueOf(idx)); // [PD-V18]
                     int clickTarget = englishStyle ? -100000 - idx : idx;
                     boolean bindingChanged = boundClickTargets.get(i) != clickTarget;
                     if (bindingChanged || !android.text.TextUtils.equals(tv.getText(), c.text)) {
@@ -770,7 +772,8 @@ public class CandidatesBar extends FrameLayout {
                         if (englishStyle) {
                             tv.setOnTouchListener(null);
                         } else {
-                            CandidateMenu.attachLongPress(tv,
+                            // [PD-V18] hold to drag, or keep holding for the menu
+                            CandidateDrag.attach(tv, idx,
                                     () -> listener.onCandidateLongPress(idx, tv));
                         }
                         boundClickTargets.set(i, clickTarget);
@@ -785,6 +788,22 @@ public class CandidatesBar extends FrameLayout {
                 div.setVisibility(GONE);
             }
         }
+    }
+
+    /** [PD-V18] Candidate index under a screen point, or -1. */
+    public int indexAtRawPoint(float x, float y) {
+        for (TextView tv : candidatePool) {
+            if (tv.getVisibility() != VISIBLE || !(tv.getTag() instanceof Integer)) continue;
+            if (CandidateDrag.containsRaw(tv, x, y)) return (Integer) tv.getTag();
+        }
+        return -1;
+    }
+
+    /** [PD-V18] True when the point is over the visible ∨ (more candidates) button. */
+    public boolean isOverExpandButton(float x, float y) {
+        return expandToggleButton != null && !predicting
+                && expandToggleButton.getVisibility() == VISIBLE
+                && CandidateDrag.containsRaw(expandToggleButton, x, y);
     }
 
     public void setListener(Listener l) {

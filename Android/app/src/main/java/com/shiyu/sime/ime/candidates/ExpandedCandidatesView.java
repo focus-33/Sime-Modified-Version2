@@ -149,6 +149,36 @@ public class ExpandedCandidatesView extends LinearLayout {
         mainScroll.smoothScrollTo(0, target);
     }
 
+    /** [PD-V18] Candidate index under a screen point inside the grid, or -1. */
+    public int indexAtRawPoint(float x, float y) {
+        if (!CandidateDrag.containsRaw(mainScroll, x, y)) return -1;
+        for (int i = 0; i < cellsUsed && i < gridCellPool.size(); i++) {
+            TextView tv = gridCellPool.get(i);
+            if (tv.getParent() == null || tv.getVisibility() != VISIBLE
+                    || !(tv.getTag() instanceof Integer)) continue;
+            if (CandidateDrag.containsRaw(tv, x, y)) return (Integer) tv.getTag();
+        }
+        return -1;
+    }
+
+    /** [PD-V18] -1 / +1 when the point is in the top / bottom edge zone of the grid, else 0. */
+    public int edgeDirection(float x, float y) {
+        if (mainScroll == null || mainScroll.getHeight() <= 0) return 0;
+        int[] loc = new int[2];
+        mainScroll.getLocationOnScreen(loc);
+        if (x < loc[0] || x >= loc[0] + mainScroll.getWidth()) return 0;
+        int zone = dp(40);
+        if (y >= loc[1] && y < loc[1] + zone) return -1;
+        int bottom = loc[1] + mainScroll.getHeight();
+        if (y <= bottom && y > bottom - zone) return 1;
+        return 0;
+    }
+
+    /** [PD-V18] Turn the grid one page while a candidate is being dragged. */
+    public void autoPage(int direction) {
+        pageScroll(direction);
+    }
+
     private TextView makeControlButton(String label, Runnable onClick) {
         TextView tv = new TextView(getContext());
         tv.setText(label);
@@ -357,7 +387,9 @@ public class ExpandedCandidatesView extends LinearLayout {
             tv.setLayoutParams(lp);
         }
         InputFeedbacks.wireClick(tv, () -> listener.onCandidatePick(idx));
-        CandidateMenu.attachLongPress(tv, () -> listener.onCandidateLongPress(idx, tv));
+        tv.setTag(Integer.valueOf(idx)); // [PD-V18]
+        // [PD-V18] hold to drag, or keep holding for the menu
+        CandidateDrag.attach(tv, idx, () -> listener.onCandidateLongPress(idx, tv));
         cellsUsed++;
         return tv;
     }
