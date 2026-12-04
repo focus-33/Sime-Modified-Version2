@@ -161,6 +161,16 @@ public class ExpandedCandidatesView extends LinearLayout {
         return -1;
     }
 
+    /** [PD-V18] The grid cell showing candidate {@code idx}, or null. */
+    public android.view.View cellForIndex(int idx) {
+        for (int i = 0; i < cellsUsed && i < gridCellPool.size(); i++) {
+            TextView tv = gridCellPool.get(i);
+            if (tv.getParent() != null && tv.getVisibility() == VISIBLE
+                    && tv.getTag() instanceof Integer && (Integer) tv.getTag() == idx) return tv;
+        }
+        return null;
+    }
+
     /** [PD-V18] -1 / +1 when the point is in the top / bottom edge zone of the grid, else 0. */
     public int edgeDirection(float x, float y) {
         if (mainScroll == null || mainScroll.getHeight() <= 0) return 0;

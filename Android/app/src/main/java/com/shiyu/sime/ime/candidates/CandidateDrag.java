@@ -40,6 +40,13 @@ public final class CandidateDrag {
         void pageScroll(int direction);
         /** Move the candidate at {@code from} to position {@code to}. */
         void onMove(int from, int to);
+        /**
+         * Show where the dragged candidate would land: the candidates between {@code from} and
+         * {@code to} slide one place to open a gap. {@code to < 0} means "no target".
+         */
+        void previewMove(int from, int to);
+        /** Undo {@link #previewMove}. */
+        void clearPreview();
     }
 
     private static volatile Host host;
@@ -74,6 +81,7 @@ public final class CandidateDrag {
         private final Runnable onMenu;
         private final int slop;
         private boolean armed, dragging, menuFired, expandRequested, pageScheduled;
+        private int lastTarget = Integer.MIN_VALUE;
         private float downX, downY, lastX, lastY;
         private PopupWindow ghost;
         private TextView ghostText;
@@ -105,8 +113,13 @@ public final class CandidateDrag {
                 int dir = (dragging && h != null) ? h.edgeDirection(lastX, lastY) : 0;
                 if (dir == 0) { pageScheduled = false; return; }
                 h.pageScroll(dir);
+                v.postDelayed(refreshPreview, 450); // the page moved under the finger
                 v.postDelayed(this, AUTO_PAGE_REPEAT_MS);
             }
+        };
+
+        private final Runnable refreshPreview = new Runnable() {
+            @Override public void run() { if (dragging) updatePreview(); }
         };
 
         DragTouch(View v, int idx, Runnable onMenu) {
@@ -160,16 +173,28 @@ public final class CandidateDrag {
 
         private void startDrag() {
             dragging = true;
+            lastTarget = Integer.MIN_VALUE;
             v.removeCallbacks(menuTask);
             v.setPressed(false);
             showGhost();
             updateDrag();
         }
 
+        /** Slide the candidates under the finger apart so the landing spot is visible. */
+        private void updatePreview() {
+            Host h = host;
+            if (h == null) return;
+            int to = h.indexAt(lastX, lastY);
+            if (to == lastTarget) return;
+            lastTarget = to;
+            h.previewMove(idx, to);
+        }
+
         private void updateDrag() {
             Host h = host;
             moveGhost();
             if (h == null) return;
+            updatePreview();
             if (!expandRequested && h.overExpandButton(lastX, lastY)) {
                 expandRequested = true;
                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -185,9 +210,11 @@ public final class CandidateDrag {
             dragging = false;
             armed = false;
             v.removeCallbacks(pageTask);
+            v.removeCallbacks(refreshPreview);
             pageScheduled = false;
             hideGhost();
             Host h = host;
+            if (h != null) h.clearPreview();
             if (!drop || h == null) return;
             int to = h.indexAt(lastX, lastY);
             if (to >= 0 && to != idx) h.onMove(idx, to);

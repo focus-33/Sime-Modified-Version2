@@ -293,3 +293,9 @@ v12 的“学过的词在长输入开头复用”会把单字/短词（如练过
 - 松手处没有候选词时取消，不做任何移动。
 新增 `CandidateDrag`；`CandidateTuning.moveTo`；`InputKernel.onCandidateMove`；`InputView` 提供拖动宿主；
 `CandidatesBar` / `ExpandedCandidatesView` 给候选格打索引标签并提供命中检测。
+
+## v19（`[PD-V18]` 续）拖动时让位预览
+拖动候选词时，被拖的词原位淡出（落在无目标处时显示为 25% 透明占位），手指所在位置与原位之间的候选词
+各向被拖词腾出的位置滑动一格（同一行按被拖词的宽度平移，换行时滑到相邻词的位置），在手指所在处空出一个缺口。
+面板自动翻页后会重新计算。松手或取消时立即复位，再由内核重排。
+实现：`CandidateDrag.Host.previewMove/clearPreview`，`InputView.showMovePreview`，两个候选视图的 `cellForIndex`。

@@ -799,6 +799,15 @@ public class CandidatesBar extends FrameLayout {
         return -1;
     }
 
+    /** [PD-V18] The visible cell showing candidate {@code idx}, or null. */
+    public View cellForIndex(int idx) {
+        for (TextView tv : candidatePool) {
+            if (tv.getVisibility() == VISIBLE && tv.getTag() instanceof Integer
+                    && (Integer) tv.getTag() == idx) return tv;
+        }
+        return null;
+    }
+
     /** [PD-V18] True when the point is over the visible ∨ (more candidates) button. */
     public boolean isOverExpandButton(float x, float y) {
         return expandToggleButton != null && !predicting

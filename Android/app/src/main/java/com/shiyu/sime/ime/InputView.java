@@ -119,7 +119,64 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
         @Override public void onMove(int from, int to) {
             if (kernel != null) kernel.onCandidateMove(from, to);
         }
+        @Override public void previewMove(int from, int to) { showMovePreview(from, to); }
+        @Override public void clearPreview() { resetMovePreview(); }
     };
+
+    // ----- [PD-V18] live preview while a candidate is dragged -----
+
+    private final java.util.List<View> previewViews = new java.util.ArrayList<>();
+
+    private View candidateCell(int idx) {
+        View v = candidatesBar.cellForIndex(idx);
+        if (v == null && expandedView != null) v = expandedView.cellForIndex(idx);
+        return v;
+    }
+
+    private void resetMovePreview() {
+        for (View v : previewViews) {
+            v.animate().cancel();
+            v.setTranslationX(0f);
+            v.setTranslationY(0f);
+            v.setAlpha(1f);
+        }
+        previewViews.clear();
+    }
+
+    /**
+     * The dragged candidate leaves its slot and every candidate between it and the target slides
+     * one place toward the vacated slot, which opens a gap exactly where it would land.
+     */
+    private void showMovePreview(int from, int to) {
+        resetMovePreview();
+        View src = candidateCell(from);
+        if (src != null) {
+            src.setAlpha(to >= 0 && to != from ? 0f : 0.25f);
+            previewViews.add(src);
+        }
+        if (src == null || to < 0 || to == from || Math.abs(to - from) > 80) return;
+        boolean forward = to < from; // dragged to an earlier slot: the others move one slot later
+        int first = forward ? to : from + 1;
+        int last = forward ? from - 1 : to;
+        int[] a = new int[2];
+        int[] b = new int[2];
+        for (int i = first; i <= last; i++) {
+            View cell = candidateCell(i);
+            View dest = candidateCell(forward ? i + 1 : i - 1);
+            if (cell == null || dest == null) continue;
+            cell.getLocationOnScreen(a);
+            dest.getLocationOnScreen(b);
+            float dx = b[0] - a[0];
+            float dy = b[1] - a[1];
+            if (Math.abs(dy) < cell.getHeight() / 2f) {
+                // Same row: slide by the dragged candidate's width so mixed widths still fit.
+                dx = (forward ? 1f : -1f) * src.getWidth();
+                dy = 0f;
+            }
+            cell.animate().translationX(dx).translationY(dy).setDuration(120).start();
+            previewViews.add(cell);
+        }
+    }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -127,6 +184,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     }
 
     @Override protected void onDetachedFromWindow() {
+        resetMovePreview();
         com.shiyu.sime.ime.candidates.CandidateDrag.clearHost(dragHost);
         super.onDetachedFromWindow();
     }
