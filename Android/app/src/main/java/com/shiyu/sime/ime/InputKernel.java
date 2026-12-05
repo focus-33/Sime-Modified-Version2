@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 0;
+    private static final int PERSONAL_COMPOSE_MAX = 2;
     /**
      * [PD-V11] false = original (v5) learning: every pick is learned with its real context.
      * true = v9 behaviour: single characters and picks after a personal-dictionary gap are
@@ -1498,8 +1498,51 @@ public class InputKernel {
             startStripped++;
         }
 
-        DecodeResult[] raw;
-        if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
+        // [PD-V20] Input of more than four syllables that equals a sentence the user confirmed
+        // before: that sentence is shown first (added below from the sentence memory) and the
+        // engine is NOT asked to search the whole long input. It only decodes the first four
+        // syllables, which supply the candidates behind the remembered sentence.
+        DecodeResult[] raw = null;
+        if (!privateField && learnedSentenceStore != null) {
+            String fastLetters = state.buffer.substring(
+                    Math.min(sel, state.lettersEnd), state.lettersEnd).replace("'", "");
+            String fastDigits = state.buffer.substring(
+                    Math.max(sel, state.lettersEnd)).replace("'", "");
+            boolean t9Digits = chineseLayout == ChineseLayout.T9
+                    && start.isEmpty() && !fastDigits.isEmpty();
+            boolean typedLettersOnly = chineseLayout != ChineseLayout.T9
+                    && !start.isEmpty() && fastDigits.isEmpty();
+            if (t9Digits || typedLettersOnly) {
+                String fastCode = t9Digits ? fastDigits : fastLetters;
+                for (LearnedSentenceStore.Entry entry : learnedSentenceStore.find(
+                        learnedLayoutId(), fastCode.toLowerCase())) {
+                    if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                    java.util.List<String> syllables = new ArrayList<>();
+                    for (String seg : entry.pinyin.split("'")) if (!seg.isEmpty()) syllables.add(seg);
+                    if (syllables.size() <= 4) break;
+                    int firstFour = 0;
+                    for (int i = 0; i < 4; i++) firstFour += syllables.get(i).length();
+                    if (firstFour <= 0 || firstFour >= fastCode.length()) break;
+                    if (t9Digits) {
+                        raw = decoder.decodeNumSentence("", fastDigits.substring(0, firstFour),
+                                EXTRA_SENTENCES);
+                    } else {
+                        // keep the user's own apostrophes inside the first four syllables
+                        int letters = 0, cut = 0;
+                        while (cut < start.length() && letters < firstFour) {
+                            if (start.charAt(cut) != '\'') letters++;
+                            cut++;
+                        }
+                        raw = decoder.decodeSentence(start.substring(0, cut), EXTRA_SENTENCES);
+                    }
+                    break;
+                }
+            }
+        }
+
+        if (raw != null) {
+            // already decoded: only the first four syllables
+        } else if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             raw = decoder.decodeNumSentence(start, digits, EXTRA_SENTENCES);
         } else if (!start.isEmpty()) {
             raw = decoder.decodeSentence(start, EXTRA_SENTENCES);
