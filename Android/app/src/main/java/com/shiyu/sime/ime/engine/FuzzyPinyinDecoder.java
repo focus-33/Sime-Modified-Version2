@@ -39,7 +39,9 @@ public final class FuzzyPinyinDecoder implements Decoder {
         String start = startLetters == null ? "" : startLetters;
         String nums = digits == null ? "" : digits;
         DecodeResult[] exact = safe(base.decodeNumSentence(start, nums, limit));
-        final boolean diagnostic = nums.length() >= 30;
+        // [PD-V22] Leftover debug logging (it even searched the results for the word 原因) ran on
+        // every decode of 30+ keys. Switched off; the guarded log code below is now dead.
+        final boolean diagnostic = false;
         if (diagnostic) {
             logQuery("EXACT", start, nums, exact);
         }
