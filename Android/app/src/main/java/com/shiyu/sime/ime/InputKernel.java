@@ -1498,52 +1498,8 @@ public class InputKernel {
             startStripped++;
         }
 
-        // [PD-V20] Input of more than four syllables that equals a sentence the user confirmed
-        // before: that sentence is shown first (added below from the sentence memory) and the
-        // engine is NOT asked to search the whole long input. It only decodes the first four
-        // syllables, which supply the candidates behind the remembered sentence.
-        DecodeResult[] raw = null;
-        if (!privateField && learnedSentenceStore != null) {
-            String fastLetters = state.buffer.substring(
-                    Math.min(sel, state.lettersEnd), state.lettersEnd).replace("'", "");
-            String fastDigits = state.buffer.substring(
-                    Math.max(sel, state.lettersEnd)).replace("'", "");
-            boolean t9Digits = chineseLayout == ChineseLayout.T9
-                    && start.isEmpty() && !fastDigits.isEmpty();
-            boolean typedLettersOnly = chineseLayout != ChineseLayout.T9
-                    && !start.isEmpty() && fastDigits.isEmpty();
-            if (t9Digits || typedLettersOnly) {
-                String fastCode = t9Digits ? fastDigits : fastLetters;
-                for (LearnedSentenceStore.Entry entry : learnedSentenceStore.find(
-                        learnedLayoutId(), fastCode.toLowerCase())) {
-                    if (tuning != null && tuning.isBlocked(entry.text)) continue;
-                    if (!learnedEntryCoversCode(entry, fastCode)) continue; // [PD-V21]
-                    java.util.List<String> syllables = new ArrayList<>();
-                    for (String seg : entry.pinyin.split("'")) if (!seg.isEmpty()) syllables.add(seg);
-                    if (syllables.size() <= 4) break;
-                    int firstFour = 0;
-                    for (int i = 0; i < 4; i++) firstFour += syllables.get(i).length();
-                    if (firstFour <= 0 || firstFour >= fastCode.length()) break;
-                    if (t9Digits) {
-                        raw = decoder.decodeNumSentence("", fastDigits.substring(0, firstFour),
-                                EXTRA_SENTENCES);
-                    } else {
-                        // keep the user's own apostrophes inside the first four syllables
-                        int letters = 0, cut = 0;
-                        while (cut < start.length() && letters < firstFour) {
-                            if (start.charAt(cut) != '\'') letters++;
-                            cut++;
-                        }
-                        raw = decoder.decodeSentence(start.substring(0, cut), EXTRA_SENTENCES);
-                    }
-                    break;
-                }
-            }
-        }
-
-        if (raw != null) {
-            // already decoded: only the first four syllables
-        } else if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
+        DecodeResult[] raw;
+        if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             raw = decoder.decodeNumSentence(start, digits, EXTRA_SENTENCES);
         } else if (!start.isEmpty()) {
             raw = decoder.decodeSentence(start, EXTRA_SENTENCES);
@@ -1574,7 +1530,6 @@ public class InputKernel {
             for (LearnedSentenceStore.Entry entry :
                     learnedSentenceStore.find(layoutId, typedCode.toLowerCase())) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
-                if (!learnedEntryCoversCode(entry, typedCode)) continue; // [PD-V21]
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
                 if (seenKeys.add(key)) learnedCandidates.add(learned);
@@ -2287,17 +2242,6 @@ public class InputKernel {
     }
 
     /** Queue native language-model learning in the same transaction as the visible text. */
-    /**
-     * [PD-V21] A remembered sentence only counts as a COMPLETE match when its reading covers
-     * the whole typed code (letters of the reading == length of the code). An entry stored with
-     * the full key code but only a shorter reading would otherwise swallow the whole input and
-     * commit just its short text.
-     */
-    private static boolean learnedEntryCoversCode(LearnedSentenceStore.Entry entry, String code) {
-        if (entry == null || entry.pinyin == null || code == null) return false;
-        return entry.pinyin.replace("'", "").length() == code.replace("'", "").length();
-    }
-
     /** [PD-V9] Empty context (frequency only) for a single character, else the real context. */
     private int[] singleCharOrContext(DecodeResult c) {
         int chars = c.text == null ? 0 : c.text.codePointCount(0, c.text.length());
