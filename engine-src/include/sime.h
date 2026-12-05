@@ -5,6 +5,7 @@
 #include "state.h"
 #include "dict.h"
 #include "user.h"
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -121,6 +122,7 @@ private:
         float_t penalty = 0;           // syllable mismatch penalty
         bool expansion = false;        // tail-expansion edge (lower priority in PruneNode)
         bool english = false;          // edge from English DAT (lower priority than full pinyin)
+        bool fuzzy = false;            // [PD-V23] en/eng, in/ing fuzzy edge (penalised)
     };
 
     struct Node {
@@ -141,6 +143,8 @@ private:
     // abbreviation expansions don't crowd out the natural full-pinyin
     // path in long sentences.
     static constexpr float_t ExpansionPenalty = 5.5;
+    // [PD-V23] Same value as FuzzyPinyinRules.DEFAULT_PENALTY on the Java side.
+    static constexpr float_t FuzzyPenalty = 1.25;
     static constexpr float_t ExpansionPenaltyShort = 4.0;
     // Flat penalty for English edges so Chinese full-pinyin matches rank
     // higher in beam search and Layer 2, while common English words
@@ -181,7 +185,8 @@ private:
     void InitNumNet(std::string_view start,
                      std::string_view nums,
                      std::vector<Node>& net,
-                     bool expansion = true) const;
+                     bool expansion = true,
+                     std::deque<std::string>* fuzzy_store = nullptr) const;
 
     // Periodic soft trim of trie sep_cache, called from decode entries.
     // Drops cached sep lists every kSepCacheTrimInterval decodes so the

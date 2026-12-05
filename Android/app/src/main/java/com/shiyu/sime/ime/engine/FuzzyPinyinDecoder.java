@@ -3,6 +3,7 @@ package com.shiyu.sime.ime.engine;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -17,6 +18,12 @@ import java.util.Set;
 public final class FuzzyPinyinDecoder implements Decoder {
     private static final int MAX_FUZZY_RESULTS = 6;
     private static final int MAX_T9_QUERIES = 8;
+    /**
+     * [PD-V23] true: the native lattice builder already handles en/eng and in/ing for T9 digits
+     * in a single decode, so the extra whole-input queries for T9 variants are skipped. Set to
+     * false (also done by the old unit tests) to use the previous query-per-variant method.
+     */
+    static volatile boolean nativeT9Fuzzy = true;
     private final Decoder base;
 
     public FuzzyPinyinDecoder(Decoder base) {
@@ -74,7 +81,9 @@ public final class FuzzyPinyinDecoder implements Decoder {
         // complete digit chunk can be segmented into legal pinyin syllables.
         Map<String, DecodeResult[]> t9QueryCache = new HashMap<>();
         int prefixUnitsLength = startUnitsLength;
-        List<FuzzyVariant> t9Variants = FuzzyPinyinEngine.expandT9(nums);
+        List<FuzzyVariant> t9Variants = nativeT9Fuzzy
+                ? Collections.<FuzzyVariant>emptyList() // [PD-V23] done inside the native lattice
+                : FuzzyPinyinEngine.expandT9(nums);
         if (diagnostic) {
             Log.d("SIME_FUZZY_QUERY", "T9_VARIANTS count=" + t9Variants.size()
                     + " remainingQueryBudget=" + Math.max(0, MAX_T9_QUERIES - queries));

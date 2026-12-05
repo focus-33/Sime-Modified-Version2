@@ -3,9 +3,15 @@ package com.shiyu.sime.ime.engine;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 public class FuzzyPinyinDecoderTest {
+
+    // [PD-V23] These tests exercise the Java query-per-variant path.
+    @Before public void useJavaVariants() { FuzzyPinyinDecoder.nativeT9Fuzzy = false; }
+    @After public void restoreNative() { FuzzyPinyinDecoder.nativeT9Fuzzy = true; }
 
     @Test
     public void t9FuzzyCandidatesRestoreTheMatchingOriginalPinyinUnits() {

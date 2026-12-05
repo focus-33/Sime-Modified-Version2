@@ -139,6 +139,49 @@ std::string MakeVocabSignature(const std::filesystem::path& dict_path,
     return ss.str();
 }
 
+// [PD-V23] Fuzzy en/eng, in/ing while the lattice is built.
+// `pieces` is a dictionary reading such as "ben'zi". The typed keys stand for a syllable
+// that differs by a final "g". `letter_pos` is the letter index (apostrophes not counted)
+// where the changed final starts ("en"/"in" or "eng"/"ing" in the DICTIONARY reading when
+// `add` is true / false respectively).
+//   add  == true : dictionary has "eng"/"ing" but the user typed "en"/"in"
+//                  -> the restored (typed) spelling drops the final 'g'
+//   add  == false: dictionary has "en"/"in" but the user typed "eng"/"ing"
+//                  -> the restored (typed) spelling gets a final 'g'
+// Succeeds only if the final sits exactly at the end of one syllable. The restored string
+// keeps the typed spelling so units/letter counts agree with the typed digits.
+bool RestoreFuzzyPieces(const char* pieces, std::size_t letter_pos,
+                        bool is_en, bool add, std::string* restored) {
+    if (pieces == nullptr) return false;
+    const char* target = add ? (is_en ? "eng" : "ing") : (is_en ? "en" : "in");
+    const std::size_t target_len = add ? 3 : 2;
+    std::vector<std::string> syls;
+    for (const char* q = pieces; *q;) {
+        const char* b = q;
+        while (*q && *q != '\'') ++q;
+        if (q > b) syls.emplace_back(b, q - b);
+        if (*q == '\'') ++q;
+    }
+    std::size_t cum = 0;
+    for (std::size_t k = 0; k < syls.size(); ++k) {
+        const std::size_t n = syls[k].size();
+        if (letter_pos >= cum && letter_pos < cum + n) {
+            const std::size_t off = letter_pos - cum;
+            if (off + target_len != n) return false;
+            if (syls[k].compare(off, target_len, target) != 0) return false;
+            if (add) syls[k].pop_back(); else syls[k].push_back('g');
+            restored->clear();
+            for (std::size_t j = 0; j < syls.size(); ++j) {
+                if (j) restored->push_back('\'');
+                restored->append(syls[j]);
+            }
+            return true;
+        }
+        cum += n;
+    }
+    return false;
+}
+
 } // namespace
 
 void Sime::MaybeTrimCaches() const {
@@ -279,7 +322,8 @@ void Sime::ComputeEdgePenalties(std::vector<Node>& net,
                     ? EnglishPenalty : EnglishPenaltyShort;
             }
             edge.penalty = en_pen
-                + (edge.expansion ? expansion_penalty : 0.0f);
+                + (edge.expansion ? expansion_penalty : 0.0f)
+                + (edge.fuzzy ? FuzzyPenalty : 0.0f);  // [PD-V23]
         }
     }
 }
@@ -287,7 +331,8 @@ void Sime::ComputeEdgePenalties(std::vector<Node>& net,
 void Sime::InitNumNet(std::string_view start,
                               std::string_view nums,
                               std::vector<Node>& net,
-                              bool expansion) const {
+                              bool expansion,
+                              std::deque<std::string>* fuzzy_store) const {
     const std::size_t p = start.size();
     const std::size_t d = nums.size();
     const std::size_t total = p + d;
@@ -474,6 +519,61 @@ void Sime::InitNumNet(std::string_view start,
         t9_emit(Dict::LetterPinyin, Dict::NumToLettersLower, 512, false);
         // English DAT: both cases
         t9_emit(Dict::LetterEn, Dict::NumToLetters, 512, true);
+
+        // [PD-V23] Fuzzy en/eng, in/ing handled here, in the lattice, so one decode covers
+        // both readings and the language model picks the fitting words. The typed keys of
+        // "en"/"in" (36 / 46) may also stand for "eng"/"ing", and the keys of "eng"/"ing"
+        // (364 / 464) for "en"/"in". For every such place a variant key string is searched
+        // in the pinyin trie; a hit only becomes an edge when the dictionary reading really
+        // has the other form at that exact syllable end. Lengths are mapped back to the
+        // typed keys and the edge carries FuzzyPenalty, so exact readings always rank first.
+        if (fuzzy_store != nullptr) {
+            constexpr std::size_t kFuzzyWindow = 24;  // PrefixSearchT9 never looks further
+            const std::size_t limit = std::min(num_suffix.size(), kFuzzyWindow);
+            std::unordered_set<std::string> fuzzy_seen;
+            for (std::size_t i = 0; i + 2 <= limit; ++i) {
+                const char c0 = num_suffix[i];
+                if (!((c0 == '3' || c0 == '4') && num_suffix[i + 1] == '6')) continue;
+                const bool is_en = (c0 == '3');
+                for (int mode = 0; mode < 2; ++mode) {
+                    const bool add = (mode == 0);  // typed "x6", dictionary "xng"
+                    std::string variant(num_suffix.substr(0, limit));
+                    if (add) {
+                        variant.insert(i + 2, 1, '4');
+                    } else {
+                        if (!(i + 2 < limit && num_suffix[i + 2] == '4')) continue;
+                        variant.erase(i + 2, 1);
+                    }
+                    const std::size_t region_end = add ? i + 3 : i + 2;  // in variant keys
+                    auto results = dict_.Dat(Dict::LetterPinyin).PrefixSearchT9(
+                        variant, Dict::NumToLettersLower, 256);
+                    for (const auto& r : results) {
+                        if (r.length < region_end) continue;
+                        const std::size_t typed_len = add ? r.length - 1 : r.length + 1;
+                        const std::size_t new_col = s + typed_len;
+                        if (new_col > total) continue;
+                        auto entry = dict_.GetEntry(Dict::LetterPinyin, r.value);
+                        for (uint32_t k = 0; k < entry.count; ++k) {
+                            std::string restored;
+                            if (!RestoreFuzzyPieces(entry.items[k].pieces, i, is_en, add,
+                                                    &restored)) {
+                                continue;
+                            }
+                            std::string key = std::to_string(entry.items[k].id);
+                            key += '@';
+                            key += std::to_string(new_col);
+                            key += '@';
+                            key += restored;
+                            if (!fuzzy_seen.insert(std::move(key)).second) continue;
+                            fuzzy_store->push_back(std::move(restored));
+                            net[s].es.push_back({s, new_col, entry.items[k].id,
+                                                 fuzzy_store->back().c_str(), 0, false,
+                                                 false, true});
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Letter-side boundary expansion (mirrors InitNet): fire FWWPP at
@@ -757,7 +857,9 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     combined_input += nums;
 
     std::vector<Node> net;
-    InitNumNet(start, nums, net, /*expansion=*/true);
+    // [PD-V23] Owns the typed-spelling readings of fuzzy edges for this decode.
+    std::deque<std::string> fuzzy_store;
+    InitNumNet(start, nums, net, /*expansion=*/true, &fuzzy_store);
     ComputeEdgePenalties(net, combined_input);
 
     // Preserve exact one-character matches for a complete T9 input before
@@ -769,7 +871,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // reach every character, including rare ones cut by NodeSize.
     if ((!start.empty() || !nums.empty()) && nums.find('\'') == std::string_view::npos) {
         for (const auto& edge : net[0].es) {
-            if (edge.id == NotToken || edge.english || edge.expansion
+            if (edge.id == NotToken || edge.english || edge.expansion || edge.fuzzy
                     || edge.end != total) continue;
             std::u32string token = ToText(edge);
             if (!token.empty() && token.front() == 0x2581) {
