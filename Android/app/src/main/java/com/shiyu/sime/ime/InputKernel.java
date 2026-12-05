@@ -40,7 +40,7 @@ public class InputKernel {
     /** Upper bound of personal-dictionary candidates generated per decode. */
     private static final int PERSONAL_MAX = 64;
     /** [PD-V5] Upper bound for entry-in-long-sentence compositions (was effectively 32+). */
-    private static final int PERSONAL_COMPOSE_MAX = 2;
+    private static final int PERSONAL_COMPOSE_MAX = 0;
     /**
      * [PD-V11] false = original (v5) learning: every pick is learned with its real context.
      * true = v9 behaviour: single characters and picks after a personal-dictionary gap are
