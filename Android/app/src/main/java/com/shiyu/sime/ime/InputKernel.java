@@ -1517,6 +1517,7 @@ public class InputKernel {
                 for (LearnedSentenceStore.Entry entry : learnedSentenceStore.find(
                         learnedLayoutId(), fastCode.toLowerCase())) {
                     if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                    if (!learnedEntryCoversCode(entry, fastCode)) continue; // [PD-V21]
                     java.util.List<String> syllables = new ArrayList<>();
                     for (String seg : entry.pinyin.split("'")) if (!seg.isEmpty()) syllables.add(seg);
                     if (syllables.size() <= 4) break;
@@ -1573,6 +1574,7 @@ public class InputKernel {
             for (LearnedSentenceStore.Entry entry :
                     learnedSentenceStore.find(layoutId, typedCode.toLowerCase())) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                if (!learnedEntryCoversCode(entry, typedCode)) continue; // [PD-V21]
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
                 if (seenKeys.add(key)) learnedCandidates.add(learned);
@@ -2285,6 +2287,17 @@ public class InputKernel {
     }
 
     /** Queue native language-model learning in the same transaction as the visible text. */
+    /**
+     * [PD-V21] A remembered sentence only counts as a COMPLETE match when its reading covers
+     * the whole typed code (letters of the reading == length of the code). An entry stored with
+     * the full key code but only a shorter reading would otherwise swallow the whole input and
+     * commit just its short text.
+     */
+    private static boolean learnedEntryCoversCode(LearnedSentenceStore.Entry entry, String code) {
+        if (entry == null || entry.pinyin == null || code == null) return false;
+        return entry.pinyin.replace("'", "").length() == code.replace("'", "").length();
+    }
+
     /** [PD-V9] Empty context (frequency only) for a single character, else the real context. */
     private int[] singleCharOrContext(DecodeResult c) {
         int chars = c.text == null ? 0 : c.text.codePointCount(0, c.text.length());
