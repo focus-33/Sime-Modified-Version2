@@ -39,7 +39,7 @@ public final class EmojiStore {
         try (InputStream in = context.getAssets().open("emoji.txt");
              BufferedReader reader = new BufferedReader(
                      new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            return parseGroups(reader);
+            return filterRenderable(parseGroups(reader)); // [PD-V27]
         } catch (IOException ignored) {
             // Keep the panel usable with an empty catalogue if the asset is missing.
             return Collections.emptyMap();
@@ -72,6 +72,56 @@ public final class EmojiStore {
         return Collections.unmodifiableMap(immutable);
     }
 
+    // ----- [PD-V27] hide emoji this device's fonts cannot draw (they show as blanks/boxes) -----
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> RENDERABLE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static android.graphics.Paint glyphPaint; // created lazily; never touched by unit tests
+
+    /** True if the system fonts have a glyph for this emoji (or sequence). */
+    public static boolean isRenderable(String emoji) {
+        if (emoji == null || emoji.isEmpty()) return false;
+        Boolean cached = RENDERABLE.get(emoji);
+        if (cached != null) return cached;
+        boolean ok;
+        try {
+            synchronized (RENDERABLE) {
+                if (glyphPaint == null) glyphPaint = new android.graphics.Paint();
+                ok = glyphPaint.hasGlyph(emoji);
+            }
+        } catch (RuntimeException e) {
+            ok = true; // cannot tell: keep it rather than hide something that may work
+        }
+        RENDERABLE.put(emoji, ok);
+        return ok;
+    }
+
+    private static List<String> keepRenderable(List<String> in) {
+        ArrayList<String> out = new ArrayList<>(in.size());
+        for (String e : in) if (isRenderable(e)) out.add(e);
+        return out;
+    }
+
+    /**
+     * Drop undrawable emoji and groups left empty. If the check removes almost everything the
+     * detection itself is not trustworthy on this device, so the catalogue is kept as it is.
+     */
+    private static Map<String, List<String>> filterRenderable(Map<String, List<String>> groups) {
+        int total = 0;
+        int kept = 0;
+        LinkedHashMap<String, List<String>> filtered = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : groups.entrySet()) {
+            List<String> list = keepRenderable(entry.getValue());
+            total += entry.getValue().size();
+            kept += list.size();
+            if (!list.isEmpty()) {
+                filtered.put(entry.getKey(), Collections.unmodifiableList(list));
+            }
+        }
+        if (total == 0 || kept * 10 < total) return groups;
+        return Collections.unmodifiableMap(filtered);
+    }
+
     public static List<String> getRecent(Context context) {
         String raw = prefs(context).getString(KEY_RECENT, "");
         ArrayList<String> result = new ArrayList<>();
@@ -81,6 +131,7 @@ public final class EmojiStore {
                 if (result.size() >= MAX_RECENT) break;
             }
         }
+        result = new ArrayList<>(keepRenderable(result)); // [PD-V27]
         if (result.isEmpty()) return getDefaultCommon();
         return result;
     }
@@ -123,7 +174,7 @@ public final class EmojiStore {
         java.util.HashMap<String, Integer> counts = readUsageCounts(prefs(context));
         ArrayList<String> ordered = new ArrayList<>(defaults);
         for (String used : counts.keySet()) {
-            if (!ordered.contains(used)) ordered.add(used);
+            if (!ordered.contains(used) && isRenderable(used)) ordered.add(used); // [PD-V27]
         }
         final java.util.HashMap<String, Integer> defaultOrder = new java.util.HashMap<>();
         for (int i = 0; i < defaults.size(); i++) defaultOrder.put(defaults.get(i), i);
@@ -168,6 +219,7 @@ public final class EmojiStore {
         };
         ArrayList<String> result = new ArrayList<>();
         Collections.addAll(result, values);
-        return result;
+        List<String> drawable = keepRenderable(result); // [PD-V27]
+        return drawable.isEmpty() ? result : new ArrayList<>(drawable);
     }
 }
