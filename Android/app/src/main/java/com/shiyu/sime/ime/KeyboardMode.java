@@ -11,6 +11,8 @@ public enum KeyboardMode {
     ENGLISH,
     NUMBER,
     SYMBOL,
+    /** Built-in emoji picker panel. */
+    EMOJI,
     /** Inline settings panel (opened via the ⚙ gear on the candidates bar). */
     SETTINGS,
     /** Quick-phrase picker (opened from the settings panel). */

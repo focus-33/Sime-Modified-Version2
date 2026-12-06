@@ -38,6 +38,8 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
      *  inside the composer without dismissing it. */
     private AddPhraseView composerOverlay;
     private boolean composing = false;
+    /** Selects the compact common-emoji panel for the next EMOJI mode build. */
+    private boolean emojiCommonOnlyForNextBuild = false;
 
     private KeyboardMode shownMode = null;
     private ChineseLayout shownLayout = null;
@@ -232,7 +234,8 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
         if (currentKeyboard instanceof SettingsKeyboardView) {
             ((SettingsKeyboardView) currentKeyboard).goBack();
         } else if (currentKeyboard instanceof PickerPanelView
-                || currentKeyboard instanceof com.shiyu.sime.ime.keyboard.TextEditKeyboardView) {
+                || currentKeyboard instanceof com.shiyu.sime.ime.keyboard.TextEditKeyboardView
+                || currentKeyboard instanceof com.shiyu.sime.ime.keyboard.EmojiPanelView) {
             // Sub-panel back: return to whatever the user came from
             // (typically CHINESE) by routing through TO_BACK like the
             // settings exit does.
@@ -450,6 +453,10 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                             kernel.onFallbackLetterPick(letter);
                         }
                     });
+            ((T9KeyboardView) next).setOnEmojiRequestListener(commonOnly -> {
+                emojiCommonOnlyForNextBuild = commonOnly;
+                kernel.switchMode(KeyboardMode.EMOJI);
+            });
         }
         if (next instanceof QwertyKeyboardView) {
             ((QwertyKeyboardView) next).setMode(mode);
@@ -494,6 +501,18 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                 }
             });
         }
+        if (next instanceof com.shiyu.sime.ime.keyboard.EmojiPanelView) {
+            com.shiyu.sime.ime.keyboard.EmojiPanelView emojiPanel =
+                    (com.shiyu.sime.ime.keyboard.EmojiPanelView) next;
+            emojiPanel.setListener(new com.shiyu.sime.ime.keyboard.EmojiPanelView.Listener() {
+                @Override public void onPick(String emoji) {
+                    kernel.commitPanelText(emoji);
+                }
+                @Override public void onBack() {
+                    kernel.onKey(SimeKey.toBack());
+                }
+            });
+        }
         if (currentKeyboard != null) {
             removeView(currentKeyboard);
         }
@@ -510,7 +529,8 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
         candidatesBar.setSettingsMode(mode == KeyboardMode.SETTINGS
                 || mode == KeyboardMode.QUICK_PHRASE
                 || mode == KeyboardMode.CLIPBOARD
-                || mode == KeyboardMode.TEXT_EDIT);
+                || mode == KeyboardMode.TEXT_EDIT
+                || mode == KeyboardMode.EMOJI);
         candidatesBar.setActiveShortcut(
                 mode == KeyboardMode.CLIPBOARD ? "clipboard"
                 : mode == KeyboardMode.TEXT_EDIT ? "textedit" : null);
@@ -554,6 +574,11 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
             case ENGLISH:  return new QwertyKeyboardView(ctx);
             case NUMBER:   return new NumberKeyboardView(ctx);
             case SYMBOL:   return new SymbolKeyboardView(ctx);
+            case EMOJI: {
+                boolean commonOnly = emojiCommonOnlyForNextBuild;
+                emojiCommonOnlyForNextBuild = false;
+                return new com.shiyu.sime.ime.keyboard.EmojiPanelView(ctx, commonOnly);
+            }
             case SETTINGS: return new SettingsKeyboardView(ctx);
             case TEXT_EDIT: return new com.shiyu.sime.ime.keyboard.TextEditKeyboardView(ctx);
             case QUICK_PHRASE:

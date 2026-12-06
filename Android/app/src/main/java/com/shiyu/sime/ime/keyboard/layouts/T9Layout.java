@@ -35,6 +35,7 @@ public final class T9Layout {
     public static final String ID_ENTER    = "t9.enter";
     /** [PD-V17] The ， / 。 key; given an id so its hold time can be set explicitly. */
     public static final String ID_COMMA    = "t9.comma";
+    public static final String ID_FUHAO    = "t9.fuhao";
 
     private T9Layout() {}
 
@@ -48,6 +49,7 @@ public final class T9Layout {
                 .keyMargin(3)
                 .row(KeyRow.builder(1f)
                         .key(KeyDef.function("符号", SimeKey.toSymbol())
+                                .id(ID_FUHAO)
                                 .labelSize(Typography.SMALL)))
                 .build();
     }

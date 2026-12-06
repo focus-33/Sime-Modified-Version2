@@ -559,7 +559,8 @@ public class InputKernel {
         if (text == null || text.isEmpty()) return;
         engineRunner.post(() -> {
             // Flush any current Chinese composition to keep state clean.
-            if (isChineseLike() && !state.buffer.isEmpty()) {
+            if ((isChineseLike() || (mode == KeyboardMode.EMOJI
+                    && previousMode == KeyboardMode.CHINESE)) && !state.buffer.isEmpty()) {
                 String committed = state.committedText();
                 String tail = !candidates.isEmpty()
                         ? tradTextOf(candidates.get(0))
@@ -1351,13 +1352,14 @@ public class InputKernel {
     private void switchModeInternal(KeyboardMode next) {
         if (next == mode) return;
         // Only remember "real" input modes as previousMode, so TO_BACK from
-        // NUMBER/SYMBOL/SETTINGS/QUICK_PHRASE/CLIPBOARD returns to CHINESE or ENGLISH.
+        // NUMBER/SYMBOL/EMOJI/SETTINGS/QUICK_PHRASE/CLIPBOARD returns to CHINESE or ENGLISH.
         if (mode != KeyboardMode.NUMBER
                 && mode != KeyboardMode.SYMBOL
                 && mode != KeyboardMode.SETTINGS
                 && mode != KeyboardMode.QUICK_PHRASE
                 && mode != KeyboardMode.CLIPBOARD
-                && mode != KeyboardMode.TEXT_EDIT) {
+                && mode != KeyboardMode.TEXT_EDIT
+                && mode != KeyboardMode.EMOJI) {
             this.previousMode = mode;
         }
         // Flush English buffer when leaving ENGLISH mode.

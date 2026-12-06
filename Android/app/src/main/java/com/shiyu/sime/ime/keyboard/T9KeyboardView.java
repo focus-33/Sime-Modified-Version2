@@ -40,6 +40,17 @@ import java.util.List;
  */
 public class T9KeyboardView extends KeyboardView {
 
+    public interface OnEmojiRequestListener {
+        /** @param commonOnly true opens the compact frequently-used emoji panel. */
+        void onOpenEmoji(boolean commonOnly);
+    }
+
+    private OnEmojiRequestListener emojiRequestListener;
+
+    public void setOnEmojiRequestListener(OnEmojiRequestListener listener) {
+        this.emojiRequestListener = listener;
+    }
+
     private static final String[] T9_LETTERS = {
             "", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"
     };
@@ -137,6 +148,17 @@ public class T9KeyboardView extends KeyboardView {
         KeyboardContainer fuhao = new KeyboardContainer(getContext(), theme);
         fuhao.setOnKeyEmitListener(this::emit);
         fuhao.setLayout(T9Layout.buildFuhaoCell());
+        KeyView fuhaoKey = fuhao.findKeyById(T9Layout.ID_FUHAO);
+        if (fuhaoKey != null) {
+            fuhaoKey.setLongPressDelayMs(KeyView.LONG_PRESS_DELAY_MS);
+            fuhaoKey.setListener((def, action) -> {
+                if (action == KeyView.KeyAction.LONG_PRESS) {
+                    if (emojiRequestListener != null) emojiRequestListener.onOpenEmoji(false);
+                } else if (action == KeyView.KeyAction.CLICK && def.clickAction != null) {
+                    emit(def.clickAction);
+                }
+            });
+        }
         leftBlock.addView(fuhao, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -185,10 +207,13 @@ private void installDualStateHandlers() {
         topLeft.setListener((def, action) -> {
             if (action == KeyView.KeyAction.LONG_PRESS) {
                 if (active) {
-                    // While composing pinyin, long-press 1 selects candidate 1.
+                    // While pinyin is being composed, preserve the original
+                    // long-press behavior: select and commit candidate 1.
                     emit(SimeKey.wordToCharCandidate('1'));
+                } else if (emojiRequestListener != null) {
+                    // Only when idle, open the frequently-used emoji panel.
+                    emojiRequestListener.onOpenEmoji(true);
                 }
-                // When idle, long-press 1 does nothing.
                 return;
             }
 
