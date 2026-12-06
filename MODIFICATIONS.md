@@ -327,3 +327,22 @@ Java 侧 `FuzzyPinyinDecoder.nativeT9Fuzzy`（默认 true）跳过 T9 的整串�
 范围：只覆盖九宫格“数字列”。全键盘字母输入、已点选的字母前缀仍由 Java 层处理（未改）；
 跨越“字母前缀 + 数字”的词不做模糊；一条边里最多一处模糊。
 验证限制：C++ 与 Java 均未编译、未运行；请用 GitHub Actions 构建并实测。
+
+## v24（`[PD-V24]`）表情面板调整
+1. 返回键（←）和分类表情项由原版的 2 倍改为 1.5 倍：← 字号 36→27，返回键宽度 72→54（快捷行 64→48），分类字号 `CAPTION*2` → `CAPTION*1.5`。
+2. ← 居中：返回键改为自绘的 `CenteredGlyphView`，按字形实际墨迹的边界居中，而不是按字体行框居中。
+3. 长按 1 键（空闲时）的快捷表情改为显示在候选栏，与短按 1 键的符号条是同一套机制（`inPunctuationPicker`）：
+   `InputKernel.showQuickEmojiPicker`；再长按一次或按其他键会关闭；选中后照常上屏并记入使用频率（`InputView.recordQuickEmojiUse`），
+   所以条上的顺序仍按使用频率排列。长按“符号”键仍打开完整的分类表情面板。
+
+## v25（`[PD-V25]`）符号条上部被裁切
+短按 1 / 长按 1 的符号条在候选栏里被 `applyPickerRaise()` 整体上移（`PICKER_RAISE_FRACTION`），
+上移后超出所在行（bottomRow）的部分被父容器按默认的 `clipChildren` 裁掉，所以上面约 1/3 看起来被遮挡。
+没有额外的遮挡图层；现在对 `bottomRow` 和 `activeView` 关闭了裁切，上移后的符号可以完整显示，
+`PICKER_RAISE_FRACTION` 可以放心调大。
+
+## v25b（`[PD-V25b]`）修复 v25 带来的候选叠到 ∨ 键上
+v25 为了让上提的符号条不被裁切，关闭了 `bottomRow` 的 `clipChildren`。但“候选滚动区被裁在自己的边界内”
+恰恰是由这个父容器的裁切提供的：关闭之后，滚动区里超出右边界的候选就画到了 ∨（更多）键上。
+现在由滚动区自己用 `setClipBounds` 精确裁切：左右仍然严格是它自己的宽度（候选到不了 ∨ 键），
+向上则多出上提的高度（符号条不被裁掉）。`CandidatesBar.updateCandidateClip()`。

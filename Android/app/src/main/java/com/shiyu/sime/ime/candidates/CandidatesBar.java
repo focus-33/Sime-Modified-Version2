@@ -223,6 +223,10 @@ public class CandidatesBar extends FrameLayout {
 
         candidateScroll = new LockableHorizontalScrollView(getContext());
         candidateScroll.setHorizontalScrollBarEnabled(false);
+        // [PD-V25b] With the row no longer clipping its children, the scroll view must clip its
+        // own content to its left/right edges (candidates must never reach the expand button).
+        candidateScroll.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> updateCandidateClip());
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
         // No extra gap: the weighted scroll view simply ends where the fixed
@@ -894,6 +898,19 @@ public class CandidatesBar extends FrameLayout {
         if (candidateScroll.getTranslationY() != -rise) {
             candidateScroll.setTranslationY(-rise);
         }
+        updateCandidateClip();
+    }
+
+    /**
+     * [PD-V25b] Clip the candidate scroll view exactly to its own width (so the candidates stop
+     * where the expand button starts) but let it draw upward by the lifted height, so the raised
+     * symbol strip is not cut off at the top.
+     */
+    private void updateCandidateClip() {
+        if (candidateScroll == null || candidateScroll.getWidth() <= 0) return;
+        int up = pickerMode ? (int) Math.ceil(Math.abs(candidateScroll.getTranslationY())) : 0;
+        candidateScroll.setClipBounds(new android.graphics.Rect(
+                0, -up, candidateScroll.getWidth(), candidateScroll.getHeight()));
     }
 
     private void applyPickerShift() {
