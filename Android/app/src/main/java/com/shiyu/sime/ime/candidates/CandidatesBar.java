@@ -871,16 +871,27 @@ public class CandidatesBar extends FrameLayout {
         android.view.ViewGroup.LayoutParams raw = expandToggleButton.getLayoutParams();
         if (!(raw instanceof LinearLayout.LayoutParams)) return;
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) raw;
-        int half = dp(16); // half of the button's 32dp width
-        // The button sits inside activeView, which has its own right padding;
-        // its centre must be (fraction x bar width) from the bar's right edge.
+        // The button sits inside activeView, which has its own right padding.
         int inset = activeView != null ? activeView.getPaddingRight() : 0;
-        int margin = expandAlignFraction > 0f
-                ? Math.max(0, Math.round(getWidth() * expandAlignFraction) - half - inset) : 0;
-        if (lp.rightMargin != margin) {
+        int width;
+        int margin;
+        if (expandAlignFraction > 0f) {
+            // [PD-V26] T9: the button covers exactly the column above the right-hand function
+            // keys (⌫ ...): from the bar's right edge to the right edge of the 3 key. The
+            // candidate list ends where this button starts, so candidates can no longer reach
+            // the area above the delete key. The negative margin lets it use the padding too.
+            width = Math.round(getWidth() * expandAlignFraction * 2f);
+            margin = -inset;
+        } else {
+            width = dp(32);
+            margin = 0;
+        }
+        if (lp.rightMargin != margin || lp.width != width) {
             lp.rightMargin = margin;
+            lp.width = width;
             expandToggleButton.setLayoutParams(lp);
         }
+    }
     }
 
     @Override
@@ -920,6 +931,7 @@ public class CandidatesBar extends FrameLayout {
         int right = dp(8) + shift;
         if (activeView.getPaddingLeft() != left || activeView.getPaddingRight() != right) {
             activeView.setPadding(left, 0, right, 0);
+            applyExpandAlignment(); // [PD-V26] padding changed: keep the button edge-aligned
         }
     }
 
