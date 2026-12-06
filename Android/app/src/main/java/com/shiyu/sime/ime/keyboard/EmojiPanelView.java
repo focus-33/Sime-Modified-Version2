@@ -75,7 +75,7 @@ public final class EmojiPanelView extends KeyboardView {
 
         // Keep the back affordance outside the horizontal scroller so it is
         // pinned to the right edge and never moves with the category tabs.
-        addBackButton(header, 72, 40, 36f);
+        addBackButton(header, 54, 40, 27f); // [PD-V24] 1.5x of the original (was 2x)
 
         emojiScroll = new ScrollView(getContext());
         emojiScroll.setFillViewport(false);
@@ -121,16 +121,13 @@ public final class EmojiPanelView extends KeyboardView {
                 });
             }
         }
-        addBackButton(row, 64, 42, 36f);
+        addBackButton(row, 48, 42, 27f); // [PD-V24] 1.5x of the original (was 2x)
     }
 
     private void addBackButton(LinearLayout parent, int widthDp, int heightDp,
                                float textSizeSp) {
-        TextView back = new TextView(getContext());
-        back.setText("←");
-        back.setTextSize(textSizeSp);
-        back.setTextColor(theme.keyText);
-        back.setGravity(Gravity.CENTER);
+        // [PD-V24] Drawn by hand so the ink of the arrow, not the font's line box, is centred.
+        CenteredGlyphView back = new CenteredGlyphView(getContext(), "←", textSizeSp, theme.keyText);
         back.setBackground(makeKeySelector(
                 theme.functionKeyBackground, theme.functionKeyBackgroundPressed));
         parent.addView(back, new LinearLayout.LayoutParams(dp(widthDp), dp(heightDp)));
@@ -139,12 +136,40 @@ public final class EmojiPanelView extends KeyboardView {
         });
     }
 
+    /** A single glyph centred exactly (horizontally and vertically) by its drawn bounds. */
+    private static final class CenteredGlyphView extends View {
+        private final String glyph;
+        private final android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Rect bounds = new android.graphics.Rect();
+
+        CenteredGlyphView(Context context, String glyph, float textSizeSp, int color) {
+            super(context);
+            this.glyph = glyph;
+            paint.setColor(color);
+            paint.setTextAlign(android.graphics.Paint.Align.LEFT);
+            paint.setTextSize(android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, textSizeSp,
+                    context.getResources().getDisplayMetrics()));
+            setClickable(true);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            paint.getTextBounds(glyph, 0, glyph.length(), bounds);
+            float x = getWidth() / 2f - bounds.exactCenterX();
+            float y = getHeight() / 2f - bounds.exactCenterY();
+            canvas.drawText(glyph, x, y, paint);
+        }
+    }
+
     private void rebuildTabs() {
         tabs.removeAllViews();
         for (String group : groupNames) {
             TextView tab = new TextView(getContext());
             tab.setText(group);
-            tab.setTextSize(Typography.CAPTION * 2f);
+            tab.setTextSize(Typography.CAPTION * 1.5f); // [PD-V24] 1.5x (was 2x)
             tab.setGravity(Gravity.CENTER);
             tab.setSingleLine(true);
             tab.setPadding(dp(9), 0, dp(9), 0);

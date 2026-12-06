@@ -40,6 +40,18 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     private boolean composing = false;
     /** Selects the compact common-emoji panel for the next EMOJI mode build. */
     private boolean emojiCommonOnlyForNextBuild = false;
+    /** [PD-V24] The candidate bar currently shows the quick emoji strip (opened by long-press 1). */
+    private boolean quickEmojiPicker = false;
+    private boolean lastPickerShown = false;
+
+    /** Count a pick from the quick emoji strip so the strip stays ordered by use. */
+    private void recordQuickEmojiUse(int idx) {
+        if (!quickEmojiPicker || lastSnapshot == null || !lastSnapshot.inPunctuationPicker
+                || lastSnapshot.candidates == null || idx < 0
+                || idx >= lastSnapshot.candidates.size()) return;
+        com.shiyu.sime.ime.data.EmojiStore.recordUse(
+                getContext(), lastSnapshot.candidates.get(idx).text);
+    }
 
     private KeyboardMode shownMode = null;
     private ChineseLayout shownLayout = null;
@@ -183,7 +195,10 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
             @Override public void onCandidateLongPress(int idx, View anchor) {
                 showCandidateMenu(idx, anchor);
             }
-            @Override public void onCandidatePick(int idx) { kernel.onCandidatePick(idx); }
+            @Override public void onCandidatePick(int idx) {
+                recordQuickEmojiUse(idx); // [PD-V24]
+                kernel.onCandidatePick(idx);
+            }
             @Override public void onEnglishLiteralCommit() { kernel.onEnglishLiteralCommit(); }
             @Override public void onSettingsClick() { kernel.switchMode(KeyboardMode.SETTINGS); }
             @Override public void onShortcutClick(String key) { handleShortcut(key); }
@@ -247,6 +262,9 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
     public void onStateChanged(InputKernel.Snapshot snap) {
         if (kernel == null) return;
         lastSnapshot = snap;
+        // [PD-V24] forget the quick-emoji flag once the strip has closed
+        if (lastPickerShown && !snap.inPunctuationPicker) quickEmojiPicker = false;
+        lastPickerShown = snap.inPunctuationPicker;
 
         InputState state = snap.state;
 
@@ -342,6 +360,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                     // the next syllable. Its new candidate list must start at
                     // the top, regardless of the page viewed in the old list.
                     expandedView.resetMainScrollOnNextRender();
+                    recordQuickEmojiUse(idx); // [PD-V24]
                     kernel.onCandidatePick(idx);
                     // [PD-V14] Close the panel 250 ms after the pick so the choice is seen.
                     cancelExpandedClose();
@@ -454,7 +473,15 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                         }
                     });
             ((T9KeyboardView) next).setOnEmojiRequestListener(commonOnly -> {
-                emojiCommonOnlyForNextBuild = commonOnly;
+                if (commonOnly) {
+                    // [PD-V24] Long-press 1: the frequently used emoji appear in the candidate
+                    // bar, like the short-press 1 punctuation strip, not as a whole panel.
+                    quickEmojiPicker = true;
+                    kernel.showQuickEmojiPicker(
+                            com.shiyu.sime.ime.data.EmojiStore.getQuickAccess(getContext()));
+                    return;
+                }
+                emojiCommonOnlyForNextBuild = false;
                 kernel.switchMode(KeyboardMode.EMOJI);
             });
         }

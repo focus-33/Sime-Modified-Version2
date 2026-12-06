@@ -510,6 +510,32 @@ public class InputKernel {
         });
     }
 
+    /**
+     * [PD-V24] Long-press 1 while idle: show the frequently used emoji in the candidate bar,
+     * exactly like the short-press 1 punctuation strip (same picker, same dismissal rules).
+     * Called again while it is open, it closes it.
+     */
+    public void showQuickEmojiPicker(List<String> emojis) {
+        engineRunner.post(() -> {
+            flushStaleDecode();
+            if (inPunctuationPicker) {
+                dismissPunctuationPicker(/*publish=*/true);
+                return;
+            }
+            if (!isChineseLike() || !state.buffer.isEmpty() || emojis == null) return;
+            java.util.ArrayList<DecodeResult> out = new java.util.ArrayList<>(emojis.size());
+            for (String e : emojis) {
+                if (e != null && !e.isEmpty()) out.add(new DecodeResult(e, "", 0));
+            }
+            if (out.isEmpty()) return;
+            candidates = out;
+            topUnits = "";
+            pinyinAlts = Collections.emptyList();
+            inPunctuationPicker = true;
+            publish();
+        });
+    }
+
     /** Same idea for the T9 "1 key" punctuation strip. */
     public void dismissPunctuationPickerPublic() {
         engineRunner.post(() -> {
