@@ -19,6 +19,7 @@ import java.util.Map;
 public final class EmojiStore {
     private static final String PREFS = "sime_emoji_store";
     private static final String KEY_RECENT = "recent";
+    private static final String KEY_USAGE_COUNTS = "usage_counts";
     public static final int MAX_RECENT = 48;
     private static volatile Map<String, List<String>> cachedGroups;
 
@@ -86,17 +87,72 @@ public final class EmojiStore {
 
     public static void recordUse(Context context, String emoji) {
         if (emoji == null || emoji.isEmpty()) return;
+        SharedPreferences preferences = prefs(context);
         ArrayList<String> recent = new ArrayList<>();
         recent.add(emoji);
         for (String value : getRecent(context)) {
             if (!emoji.equals(value) && recent.size() < MAX_RECENT) recent.add(value);
         }
-        StringBuilder encoded = new StringBuilder();
+        StringBuilder recentEncoded = new StringBuilder();
         for (String value : recent) {
-            if (encoded.length() > 0) encoded.append('\n');
-            encoded.append(value);
+            if (recentEncoded.length() > 0) recentEncoded.append('\n');
+            recentEncoded.append(value);
         }
-        prefs(context).edit().putString(KEY_RECENT, encoded.toString()).apply();
+
+        // Persist cumulative use counts independently from the full panel's
+        // recency list. Quick access is sorted by actual selection frequency.
+        java.util.HashMap<String, Integer> counts = readUsageCounts(preferences);
+        counts.put(emoji, counts.containsKey(emoji) ? counts.get(emoji) + 1 : 1);
+        StringBuilder countsEncoded = new StringBuilder();
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            if (countsEncoded.length() > 0) countsEncoded.append('\n');
+            countsEncoded.append(entry.getKey()).append('\t').append(entry.getValue());
+        }
+        preferences.edit()
+                .putString(KEY_RECENT, recentEncoded.toString())
+                .putString(KEY_USAGE_COUNTS, countsEncoded.toString())
+                .apply();
+    }
+
+    /** Seven-item quick strip ordered by cumulative use frequency. */
+    public static List<String> getQuickAccess(Context context) {
+        // Seed the strip with the first seven entries of the built-in
+        // common set. Thereafter, include every emoji with a recorded use
+        // count and rank by frequency; defaults break ties in stable order.
+        List<String> defaults = getDefaultCommon();
+        java.util.HashMap<String, Integer> counts = readUsageCounts(prefs(context));
+        ArrayList<String> ordered = new ArrayList<>(defaults);
+        for (String used : counts.keySet()) {
+            if (!ordered.contains(used)) ordered.add(used);
+        }
+        final java.util.HashMap<String, Integer> defaultOrder = new java.util.HashMap<>();
+        for (int i = 0; i < defaults.size(); i++) defaultOrder.put(defaults.get(i), i);
+        Collections.sort(ordered, (a, b) -> {
+            int ca = counts.containsKey(a) ? counts.get(a) : 0;
+            int cb = counts.containsKey(b) ? counts.get(b) : 0;
+            if (ca != cb) return Integer.compare(cb, ca);
+            int da = defaultOrder.containsKey(a) ? defaultOrder.get(a) : Integer.MAX_VALUE;
+            int db = defaultOrder.containsKey(b) ? defaultOrder.get(b) : Integer.MAX_VALUE;
+            if (da != db) return Integer.compare(da, db);
+            return a.compareTo(b);
+        });
+        return new ArrayList<>(ordered.subList(0, Math.min(7, ordered.size())));
+    }
+
+    private static java.util.HashMap<String, Integer> readUsageCounts(
+            SharedPreferences preferences) {
+        java.util.HashMap<String, Integer> counts = new java.util.HashMap<>();
+        String raw = preferences.getString(KEY_USAGE_COUNTS, "");
+        if (raw.isEmpty()) return counts;
+        for (String line : raw.split("\n")) {
+            int separator = line.lastIndexOf('\t');
+            if (separator <= 0) continue;
+            try {
+                counts.put(line.substring(0, separator),
+                        Math.max(0, Integer.parseInt(line.substring(separator + 1))));
+            } catch (NumberFormatException ignored) { }
+        }
+        return counts;
     }
 
     private static SharedPreferences prefs(Context context) {

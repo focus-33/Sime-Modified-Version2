@@ -52,23 +52,16 @@ public final class EmojiPanelView extends KeyboardView {
     }
 
     private void build() {
+        if (commonOnly) {
+            buildQuickEmojiRow();
+            return;
+        }
+
         LinearLayout header = new LinearLayout(getContext());
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(4), 0, dp(4), 0);
-        addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
-
-        TextView back = new TextView(getContext());
-        back.setText("←");
-        back.setTextSize(Typography.TITLE);
-        back.setTextColor(theme.keyText);
-        back.setGravity(Gravity.CENTER);
-        back.setBackground(makeKeySelector(
-                theme.functionKeyBackground, theme.functionKeyBackgroundPressed));
-        header.addView(back, new LinearLayout.LayoutParams(dp(38), dp(32)));
-        InputFeedbacks.wireClick(back, () -> {
-            if (listener != null) listener.onBack();
-        });
+        addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
 
         HorizontalScrollView tabScroll = new HorizontalScrollView(getContext());
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -79,6 +72,10 @@ public final class EmojiPanelView extends KeyboardView {
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabScroll.addView(tabs, new HorizontalScrollView.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
+
+        // Keep the back affordance outside the horizontal scroller so it is
+        // pinned to the right edge and never moves with the category tabs.
+        addBackButton(header, 72, 40, 36f);
 
         emojiScroll = new ScrollView(getContext());
         emojiScroll.setFillViewport(false);
@@ -97,12 +94,57 @@ public final class EmojiPanelView extends KeyboardView {
         renderGrid();
     }
 
+    /** Compact one-row quick emoji strip; no category title is shown. */
+    private void buildQuickEmojiRow() {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), 0, dp(3), 0);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, dp(46)));
+
+        List<String> quick = EmojiStore.getQuickAccess(getContext());
+        for (int i = 0; i < 7; i++) {
+            final String emoji = i < quick.size() ? quick.get(i) : "";
+            TextView cell = new TextView(getContext());
+            cell.setText(emoji);
+            cell.setTextSize(25);
+            cell.setGravity(Gravity.CENTER);
+            cell.setSingleLine(true);
+            cell.setBackground(makeKeySelector(
+                    Color.TRANSPARENT, theme.functionKeyBackgroundPressed));
+            row.addView(cell, new LinearLayout.LayoutParams(
+                    0, LayoutParams.MATCH_PARENT, 1f));
+            if (!emoji.isEmpty()) {
+                InputFeedbacks.wireClick(cell, () -> {
+                    EmojiStore.recordUse(getContext(), emoji);
+                    if (listener != null) listener.onPick(emoji);
+                });
+            }
+        }
+        addBackButton(row, 64, 42, 36f);
+    }
+
+    private void addBackButton(LinearLayout parent, int widthDp, int heightDp,
+                               float textSizeSp) {
+        TextView back = new TextView(getContext());
+        back.setText("←");
+        back.setTextSize(textSizeSp);
+        back.setTextColor(theme.keyText);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(makeKeySelector(
+                theme.functionKeyBackground, theme.functionKeyBackgroundPressed));
+        parent.addView(back, new LinearLayout.LayoutParams(dp(widthDp), dp(heightDp)));
+        InputFeedbacks.wireClick(back, () -> {
+            if (listener != null) listener.onBack();
+        });
+    }
+
     private void rebuildTabs() {
         tabs.removeAllViews();
         for (String group : groupNames) {
             TextView tab = new TextView(getContext());
             tab.setText(group);
-            tab.setTextSize(Typography.CAPTION);
+            tab.setTextSize(Typography.CAPTION * 2f);
             tab.setGravity(Gravity.CENTER);
             tab.setSingleLine(true);
             tab.setPadding(dp(9), 0, dp(9), 0);
@@ -119,7 +161,7 @@ public final class EmojiPanelView extends KeyboardView {
                 });
             }
             tabs.addView(tab, new LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, dp(30)));
+                    LayoutParams.WRAP_CONTENT, dp(40)));
         }
     }
 
