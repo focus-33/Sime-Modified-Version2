@@ -362,3 +362,24 @@ v26 的包里 `CandidatesBar.applyExpandAlignment()` 后面多了一个 `}`，�
 空了的分类整个隐藏；最近使用、快捷表情条、默认常用表情也同样过滤。检测结果按表情缓存。
 安全措施：检测抛异常时保留该表情；如果检测会把目录删掉 90% 以上，认为检测在这台设备上不可信，保持原目录不过滤。
 结果因设备/系统字体而异，不是在代码里写死一个删除名单。
+
+## v28 整体清理（只删除已经不起作用的代码，不改变现有行为）
+删除（均在 `InputKernel.java`，约 200 行）：
+1. **v9 的“单字不带上下文学习”**：开关 `NATIVE_LEARNING_V9` 已长期为 false，引擎学习早已回到 v5 方式。
+   删除开关、`singleCharOrContext()`、`selectionCharCounts` 及 v8 的 `afterGap` 逻辑，学习循环恢复为：每次选择都带真实上下文。
+   （v8 在 `currentLearningContext()`/`followingTokenContext()` 里“空缺处中断上下文”的改动是独立的，保留。）
+2. **`addPersonalReplacementInTopSentence` 与 `PERSONAL_COMPOSE_MAX`**：你已把它设为 0（关闭），整个“把个人字典词替换进最佳整句”功能没有再用，删除。
+3. **`addConfirmedPersonalDictionaryCompositions` / `addComposedPersonalResult`**：点选音节后的“前缀+词条+后缀”整句拼接。
+   v10 之后点选音节会直接改用 `tappedSyllableCandidates()` 的候选表，这些拼接结果总被整体替换掉，
+   却仍在每次解码时对每个匹配词条额外调用引擎，纯属浪费。
+4. 辅助方法 `joinUnits`（无人调用）。
+5. 三个只验证已删除功能的测试：`personalDictionaryPhraseCanComposeInsideLongT9Input`、
+   `personalDictionaryMatchesManuallyConfirmedSyllablesInsideLongT9Input`、
+   `manuallyConfirmedPersonalDictionaryPhraseComposesFullYingLianJichiSentence`。
+
+保留（仍在使用）：整串完全匹配的个人字典词条、`addPersonalPrefixCandidates`（输入开头的个人字典词）、
+点选音节候选表、整句记忆及“开头复用”、删除词条同步清除学习记录、候选排序/拖动、原生模糊音等。
+
+已检查但**没有删除**，留待决定：Java 层的 T9 模糊音整串变体查询（`nativeT9Fuzzy=true` 后不执行，旧测试在用）、
+`FuzzyPinyinDecoder` 里恒为 false 的调试日志、表情面板里不再使用的“快捷行”模式、点选音节时的“人工选择层”排序（被点选候选表替代）、
+`NONSENSE_PER_SYLLABLE`（-8.5 时几乎不过滤）。

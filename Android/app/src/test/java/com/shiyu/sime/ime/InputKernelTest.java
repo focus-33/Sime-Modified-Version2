@@ -897,23 +897,6 @@ public class InputKernelTest {
         assertEquals(5, candidates().get(0).consumed);
     }
 
-    @Test
-    public void personalDictionaryPhraseCanComposeInsideLongT9Input() {
-        kernel.setChineseLayout(ChineseLayout.T9);
-        kernel.setPersonalDictionary(Collections.singletonList(
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("你好", "nihao")));
-        decoder.putNumSentence("", "326442643",
-                r("大你号个", "da'ni'hao'ge", 9));
-
-        for (char digit : "326442643".toCharArray()) {
-            kernel.onKey(SimeKey.digit(digit));
-        }
-
-        // [PD-V6] The entry replaces the same-reading run of the decoder's own sentence.
-        assertFalse(candidates().isEmpty());
-        assertEquals("大你好个", candidates().get(0).text);
-        assertEquals(9, candidates().get(0).consumed);
-    }
 
     // [PD-V10]
     @Test
@@ -974,75 +957,7 @@ public class InputKernelTest {
         assertTrue(candidates().stream().noneMatch(c -> c.text.contains("屐")));
     }
 
-    @Test
-    public void personalDictionaryMatchesManuallyConfirmedSyllablesInsideLongT9Input() {
-        kernel.setChineseLayout(ChineseLayout.T9);
-        kernel.setPersonalDictionary(Arrays.asList(
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji"),
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
 
-        decoder.putSentence("ying'lian", r("应怜", "ying'lian", 9));
-        decoder.putNumSentence("", "9462264824", r("印苍苔", "yin'cang'tai", 10));
-        decoder.putT9PinyinSyllables("9464", "ying");
-        decoder.putT9PinyinSyllables("5426", "lian");
-        decoder.putT9PinyinSyllables("54", "ji");
-        decoder.putT9PinyinSyllables("244", "chi");
-
-        for (char digit : "9464".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        kernel.onPinyinAltPick(0);
-        for (char digit : "5426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        kernel.onPinyinAltPick(0);
-        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        kernel.onPinyinAltPick(0);
-
-        assertTrue(candidates().stream().anyMatch(c -> "应怜屐".equals(c.text)));
-
-        for (char digit : "244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        // The dictionary phrase must already be available when "ji" is fixed
-        // and the following "chi" is still an undecided T9 digit chunk.
-        assertTrue(candidates().stream().anyMatch(c -> "应怜屐齿".equals(c.text)));
-        kernel.onPinyinAltPick(0);
-        assertTrue(candidates().stream().anyMatch(c -> "应怜屐齿".equals(c.text)));
-
-        decoder.putNumSentence("ying'lian'ji'chi", "9462264824",
-                r("普通解码候选", "ying'lian'qi'chi'yin'cang'tai", 10));
-        for (char digit : "9462264824".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        assertTrue(candidates().stream().anyMatch(c -> "应怜屐齿印苍苔".equals(c.text)));
-        assertEquals("应怜屐齿印苍苔", candidates().get(0).text);
-    }
-
-    @Test
-    public void manuallyConfirmedPersonalDictionaryPhraseComposesFullYingLianJichiSentence() {
-        kernel.setChineseLayout(ChineseLayout.T9);
-        kernel.setPersonalDictionary(Arrays.asList(
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji"),
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
-        decoder.putSentence("ying'lian", r("应怜", "ying'lian", 9));
-        decoder.putSentence("yin'cang'tai", r("印苍苔", "yin'cang'tai", 11));
-        decoder.putT9PinyinSyllables("9464", "ying");
-        decoder.putT9PinyinSyllables("5426", "lian");
-        decoder.putT9PinyinSyllables("54", "ji");
-        decoder.putT9PinyinSyllables("244", "chi");
-        decoder.putT9PinyinSyllables("946", "yin");
-        decoder.putT9PinyinSyllables("2264", "cang");
-        decoder.putT9PinyinSyllables("824", "tai");
-
-        String[][] syllables = {
-                {"9464", "ying"}, {"5426", "lian"}, {"54", "ji"},
-                {"244", "chi"}, {"946", "yin"}, {"2264", "cang"}, {"824", "tai"}
-        };
-        for (String[] syllable : syllables) {
-            for (char digit : syllable[0].toCharArray()) kernel.onKey(SimeKey.digit(digit));
-            assertFalse("missing left-panel syllable " + syllable[1], pinyinAlts().isEmpty());
-            assertEquals(syllable[1], pinyinAlts().get(0).letters);
-            kernel.onPinyinAltPick(0);
-            if ("chi".equals(syllable[1])) {
-                assertTrue(candidates().stream().anyMatch(c -> "应怜屐齿".equals(c.text)));
-            }
-        }
-        assertTrue(candidates().stream().anyMatch(c -> "应怜屐齿印苍苔".equals(c.text)));
-        assertEquals("应怜屐齿印苍苔", candidates().get(0).text);
-    }
 
     @Test
     public void manuallyConfirmedSyllableCandidatesRankBeforeOrdinaryDecoderResults() {
