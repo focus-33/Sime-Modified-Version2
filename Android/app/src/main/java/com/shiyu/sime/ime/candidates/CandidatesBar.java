@@ -213,6 +213,13 @@ public class CandidatesBar extends FrameLayout {
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         bottomRow.setLayoutParams(brLp);
+        // [PD-V25] The symbol strip (1 key / long-press 1) is lifted by applyPickerRaise().
+        // A parent clips its children to its own bounds by default, so the lifted part
+        // above the row was cut off. Let the row (and the stack above it) draw outside.
+        bottomRow.setClipChildren(false);
+        bottomRow.setClipToPadding(false);
+        activeView.setClipChildren(false);
+        activeView.setClipToPadding(false);
 
         candidateScroll = new LockableHorizontalScrollView(getContext());
         candidateScroll.setHorizontalScrollBarEnabled(false);
