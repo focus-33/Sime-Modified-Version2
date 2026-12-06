@@ -70,10 +70,10 @@ public class KeyView extends View {
     // Step 5: long-press / repeat timing constants. Values borrowed from
     // typical IMEs (yuyansdk uses similar numbers).
     /** [PD-V16] Shared hold time; the English panel uses it as is and T9 follows it. */
-    public static final long LONG_PRESS_DELAY_MS = 250L;
+    public static final long LONG_PRESS_DELAY_MS = 200L;
     private long longPressDelayMs = LONG_PRESS_DELAY_MS;
     private boolean longPressEnabled;
-    private static final long REPEAT_START_DELAY_MS = 400L;
+    private static final long REPEAT_START_DELAY_MS = 1000L;
     private static final long REPEAT_INTERVAL_MS = 50L;
 
     private final Runnable longPressRunnable = new Runnable() {
