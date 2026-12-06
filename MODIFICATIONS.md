@@ -352,3 +352,6 @@ v25 为了让上提的符号条不被裁切，关闭了 `bottomRow` 的 `clipChi
 现在 ∨ 键的宽度改为整列宽度（`2 × expandAlignFraction × 栏宽` = 右侧功能键列的宽度，T9 右列权重 0.9/5.0），
 并用负的右边距覆盖右侧内边距，使它从栏的右边缘一直到 3 键的右边缘；候选区在它左边结束，因此不会超过 3 键右上角上方。
 全键盘等不使用 `expandAlignFraction` 的情况仍是 32dp。符号条改变内边距时会重新对齐。
+
+## v26 修正
+v26 的包里 `CandidatesBar.applyExpandAlignment()` 后面多了一个 `}`，导致编译失败；已删除。

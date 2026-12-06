@@ -892,7 +892,6 @@ public class CandidatesBar extends FrameLayout {
             expandToggleButton.setLayoutParams(lp);
         }
     }
-    }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
