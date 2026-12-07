@@ -343,6 +343,87 @@ public class InputKernel {
         return list.isEmpty() ? null : list;
     }
 
+    /**
+     * [PD-V30] Words of two or more characters (personal dictionary first, then words the user
+     * confirmed at least twice) whose key code equals the END of the typed digits. Each is joined
+     * to the engine's best sentence for the digits in front of it. At most one such candidate is
+     * returned, so a trained word like 豆萁 can finish "煮豆燃豆" instead of the engine's "丝".
+     */
+    private void addEndAnchoredWordCandidates(String digits, int consumedInput,
+            List<DecodeResult> output, java.util.Set<String> seenKeys) {
+        if (digits.length() < 4) return;
+        class Word {
+            final String text; final String pinyin; final String code;
+            Word(String t, String p, String c) { text = t; pinyin = p; code = c; }
+        }
+        List<Word> words = new ArrayList<>();
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry.text.codePointCount(0, entry.text.length()) < 2 || entry.pinyin.isEmpty()) continue;
+            String code = encodeT9(entry.pinyin);
+            if (code.length() >= digits.length() || !digits.endsWith(code)) continue;
+            words.add(new Word(entry.text, segmentPersonalPinyin(entry.pinyin), code));
+        }
+        if (!privateField && learnedSentenceStore != null) {
+            for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
+                    learnedLayoutId(), digits, 2, 3)) {
+                if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
+                words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code));
+            }
+        }
+        for (Word w : words) {
+            if (tuning != null && tuning.isBlocked(w.text)) continue;
+            String prefixDigits = digits.substring(0, digits.length() - w.code.length());
+            if (prefixDigits.length() < 2) continue;
+            for (DecodeResult r : decoder.decodeNumSentence("", prefixDigits, 0)) {
+                if (r == null || r.text == null || r.text.isEmpty() || r.units == null) continue;
+                if (r.consumed != prefixDigits.length()) continue;
+                if (PinyinUtil.countRealChars(r.units) != prefixDigits.length()) continue;
+                String text = r.text + w.text;
+                if (tuning != null && tuning.isBlocked(text)) continue;
+                String units = w.pinyin.isEmpty() ? r.units : r.units + "'" + w.pinyin;
+                DecodeResult composed = new DecodeResult(text, units, consumedInput);
+                if (seenKeys.add(candidateKey(composed))) {
+                    output.add(composed);
+                    return; // one is enough
+                }
+                break;
+            }
+        }
+    }
+
+    /**
+     * [PD-V30] The leading parts of the engine's best whole-input sentence: all but the last
+     * character, and all but the last two (each at least two characters long).
+     */
+    private List<DecodeResult> sentenceLeadingParts(DecodeResult top, int consumedInput,
+            java.util.Set<String> seenKeys) {
+        List<DecodeResult> parts = new ArrayList<>();
+        if (top == null || top.text == null || top.units == null) return parts;
+        String[] units = top.units.split("'");
+        int[] cps = top.text.codePoints().toArray();
+        int n = units.length;
+        if (n < 4 || cps.length != n) return parts;
+        for (int drop = 1; drop <= 2; drop++) {
+            int m = n - drop;
+            if (m < 2) break;
+            StringBuilder text = new StringBuilder();
+            StringBuilder unitText = new StringBuilder();
+            int letters = 0;
+            for (int i = 0; i < m; i++) {
+                text.appendCodePoint(cps[i]);
+                if (i > 0) unitText.append('\'');
+                unitText.append(units[i]);
+                letters += units[i].length();
+            }
+            int consumed = consumedForLetters(letters);
+            if (consumed <= 0 || consumed >= consumedInput) continue;
+            if (tuning != null && tuning.isBlocked(text.toString())) continue;
+            DecodeResult part = new DecodeResult(text.toString(), unitText.toString(), consumed);
+            if (seenKeys.add(candidateKey(part))) parts.add(part);
+        }
+        return parts;
+    }
+
     // [PD-V5] delete-entry cleanup: forget what was learned from a removed entry
     public void purgePersonalEntry(QuickPhraseStore.Entry removed) {
         if (removed == null || removed.text.isEmpty() || removed.pinyin.isEmpty()) return;
@@ -1567,6 +1648,9 @@ public class InputKernel {
             for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
                     layoutId, typedCode.toLowerCase(), 2, 3)) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                // [PD-V30] a single remembered character (e.g. a trained "字") must not jump in
+                // behind the best sentence of every input that merely starts with its keys
+                if (entry.text.codePointCount(0, entry.text.length()) < 2) continue;
                 String entryLetters = entry.pinyin.replace("'", "");
                 boolean agrees = true;
                 for (int i = 0, n = Math.min(typedLetters.length(), entryLetters.length());
@@ -1605,6 +1689,13 @@ public class InputKernel {
         // these the entries were visible only for whole-input matches.
         if (!typedCode.isEmpty()) {
             addPersonalPrefixCandidates(start, typedDigits, sel, personalCandidates, seenKeys);
+        }
+        // [PD-V30] A word the user added or trained that sits at the END of the input, e.g.
+        // 豆萁 after 煮豆燃豆. Put first: the user's own word outranks the engine's guess.
+        if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !typedDigits.isEmpty()) {
+            List<DecodeResult> anchored = new ArrayList<>();
+            addEndAnchoredWordCandidates(typedDigits, consumedInput, anchored, seenKeys);
+            personalCandidates.addAll(0, anchored);
         }
 
         // A personal-dictionary phrase that also matches a manually confirmed
@@ -1658,10 +1749,27 @@ public class InputKernel {
         // [PD-V15] Earlier-learned words that only cover the start of the input (e.g. a trained
         // "和" while typing a whole sentence) must not push the engine's whole-input sentence
         // down: they go right behind it, or first when there is no whole-input sentence.
-        if (!learnedPrefixCandidates.isEmpty()) {
-            int pos = learnedCandidates.size();
-            if (pos < out.size() && out.get(pos).consumed >= consumedInput) pos++;
-            out.addAll(Math.min(pos, out.size()), learnedPrefixCandidates);
+        // [PD-V30] Right behind the engine's best whole-input sentence: its own leading parts
+        // ("煮豆燃豆", "煮豆燃") as candidates, then remembered words. If that sentence has a
+        // wrong tail, the user takes the long correct start in one tap and fixes only the rest.
+        {
+            int pos = -1;
+            for (int i = learnedCandidates.size(); i < out.size(); i++) {
+                if (decoded.contains(out.get(i)) && out.get(i).consumed >= consumedInput) {
+                    pos = i + 1;
+                    break;
+                }
+            }
+            List<DecodeResult> after = new ArrayList<>(sentenceLeadingParts(
+                    pos > 0 ? out.get(pos - 1) : null, consumedInput, seenKeys));
+            after.addAll(learnedPrefixCandidates);
+            if (!after.isEmpty()) {
+                if (pos < 0) {
+                    pos = learnedCandidates.size();
+                    if (pos < out.size() && out.get(pos).consumed >= consumedInput) pos++;
+                }
+                out.addAll(Math.min(pos, out.size()), after);
+            }
         }
         // [PD-V10] The first undecided syllable was tapped in the left panel: it is as
         // certain as full-keyboard input. Offer every character of that syllable (plus

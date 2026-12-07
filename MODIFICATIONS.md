@@ -390,3 +390,12 @@ v26 的包里 `CandidatesBar.applyExpandAlignment()` 后面多了一个 `}`，�
 现在点选音节后的候选依次为：学过的词/个人字典词 → 引擎的整句（必须以所点音节开头，最多 1 条）→ 恰好这几个音节的词 →
 所点音节的全部单字 → 引擎其他以所点音节开头的多音节候选（最多 12 条）。
 `tappedSyllableCandidates(start, startStripped, raw, consumedInput)`。
+
+## v30（`[PD-V30]`）
+1. **输入结尾的个人字典词 / 学过的词**：词条（2 字及以上）的按键码正好等于输入的结尾时（例：豆萁 = 36874），
+   用“前面那段按键的引擎最佳整句 + 该词”组成一条候选并排第一（最多 1 条），不再被引擎的“煮豆燃豆丝”压住。
+   `InputKernel.addEndAnchoredWordCandidates`、`LearnedSentenceStore.findSuffixes`。
+2. **第二候选**：引擎最佳整句后面，先给它的前半部分（去掉最后 1 个字、去掉最后 2 个字，至少 2 字），例如“煮豆燃豆”“煮豆燃”，
+   然后才是记住的词。`InputKernel.sentenceLeadingParts`。
+3. **“字”排第二的原因**：v12 的“学过的词在输入开头复用”会把练过的单字（“字”的码 94 是这串输入的开头）插到整句后面。
+   现在只复用 2 字及以上的词。

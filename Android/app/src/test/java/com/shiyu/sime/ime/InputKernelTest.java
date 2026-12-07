@@ -921,6 +921,28 @@ public class InputKernelTest {
         assertTrue(list.stream().noneMatch(c -> "家".equals(c.text)));
     }
 
+    // [PD-V30]
+    @Test
+    public void personalWordAtTheEndOfTheInputFinishesTheBestPrefixSentence() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("豆萁", "douqi")));
+        decoder.putNumSentence("", "9483687263", r("煮豆燃豆", "zhu'dou'ran'dou", 10));
+        decoder.putNumSentence("", "94836872636874",
+                r("煮豆燃豆丝", "zhu'dou'ran'dou'si", 14));
+
+        for (char d : "94836872636874".toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        List<DecodeResult> list = candidates();
+        assertEquals("煮豆燃豆萁", list.get(0).text);
+        assertEquals(14, list.get(0).consumed);
+        assertEquals("煮豆燃豆丝", list.get(1).text);
+        // then the leading parts of the engine's sentence
+        assertEquals("煮豆燃豆", list.get(2).text);
+        assertEquals(12, list.get(2).consumed);
+        assertEquals("煮豆燃", list.get(3).text);
+    }
+
     // [PD-V5]
     @Test
     public void userTuningCanMoveAPersonalDictionaryCandidate() throws Exception {
