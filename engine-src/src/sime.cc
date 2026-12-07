@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <tuple>
 
 namespace sime {
 
@@ -1329,8 +1330,41 @@ void Sime::PruneNode(std::vector<Link>& edges,
 
     for (auto& indices : groups) {
         if (indices.empty()) continue;
-        if (indices.size() <= NodeSize) {
-            for (auto idx : indices) pruned.push_back(edges[idx]);
+
+        // Multiple spelling paths can reach the same token over the same
+        // lattice span. They create the same language-model transition and
+        // displayed token, so retaining all of them wastes the per-span
+        // NodeSize budget and can evict distinct candidates. Keep the path
+        // with the lowest effective penalty; prefer exact, non-expansion,
+        // non-English paths when penalties tie. Structural sentinels remain.
+        std::vector<std::size_t> unique_indices;
+        unique_indices.reserve(indices.size());
+        std::unordered_map<TokenID, std::size_t> best_by_token;
+        best_by_token.reserve(indices.size());
+        for (const auto idx : indices) {
+            const auto& candidate = edges[idx];
+            if (candidate.id == NotToken) {
+                unique_indices.push_back(idx);
+                continue;
+            }
+            const auto found = best_by_token.find(candidate.id);
+            if (found == best_by_token.end()) {
+                best_by_token.emplace(candidate.id, unique_indices.size());
+                unique_indices.push_back(idx);
+                continue;
+            }
+            auto& kept_idx = unique_indices[found->second];
+            const auto& kept = edges[kept_idx];
+            const auto candidate_rank = std::tuple{
+                candidate.penalty, candidate.fuzzy, candidate.expansion,
+                candidate.english};
+            const auto kept_rank = std::tuple{
+                kept.penalty, kept.fuzzy, kept.expansion, kept.english};
+            if (candidate_rank < kept_rank) kept_idx = idx;
+        }
+
+        if (unique_indices.size() <= NodeSize) {
+            for (const auto idx : unique_indices) pruned.push_back(edges[idx]);
             continue;
         }
 
@@ -1339,8 +1373,8 @@ void Sime::PruneNode(std::vector<Link>& edges,
         // edge.penalty already encodes the English / expansion penalties
         // set by ComputeEdgePenalties.
         std::vector<std::pair<float_t, std::size_t>> scored;
-        scored.reserve(indices.size());
-        for (auto idx : indices) {
+        scored.reserve(unique_indices.size());
+        for (auto idx : unique_indices) {
             float_t cost = get_score(edges[idx].id) + edges[idx].penalty;
             scored.emplace_back(cost, idx);
         }
