@@ -168,11 +168,13 @@ private:
     static void ComputeEdgePenalties(std::vector<Node>& net,
                                      std::string_view input);
     void PruneNode(std::vector<Link>& edges,
-                   std::unordered_map<TokenID, float_t>* score_cache = nullptr) const;
+                   std::unordered_map<TokenID, float_t>* score_cache = nullptr,
+                   bool defer_contextual_pruning = false) const;
 
     // Beam search
     State InitialState(const std::vector<TokenID>& context = {}) const;
-    void Process(std::vector<Node>& net) const;
+    void Process(std::vector<Node>& net,
+                 bool contextual_t9_pruning = false) const;
     static std::vector<Link> Backtrace(const State& tail_state,
                                        std::size_t end);
 
