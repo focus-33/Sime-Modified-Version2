@@ -21,7 +21,8 @@ namespace sime {
 
 namespace {
 
-constexpr std::size_t kGruCandidates = 10;
+constexpr std::size_t kGruPinyinCandidates = 10;
+constexpr std::size_t kGruT9Candidates = 12;
 constexpr float_t kGruPinyinScale = 0.60;
 constexpr float_t kGruT9Scale = 0.72;
 
@@ -81,8 +82,10 @@ void RerankWithGru(std::vector<DecodeResult>& candidates,
                    const GruReranker* reranker,
                    bool t9) {
     if (!reranker || !reranker->Ready()) return;
-    if (candidates.size() > kGruCandidates) {
-        candidates.resize(kGruCandidates);
+    const std::size_t candidate_limit =
+        t9 ? kGruT9Candidates : kGruPinyinCandidates;
+    if (candidates.size() > candidate_limit) {
+        candidates.resize(candidate_limit);
     }
     const float_t scale = t9 ? kGruT9Scale : kGruPinyinScale;
     for (auto& candidate : candidates) {
@@ -882,7 +885,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     }
     for (auto& col : net) PruneNode(col.es);
 
-    for (auto& col : net) col.states.SetMaxTop(BeamSize);
+    for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
     Process(net);
@@ -897,7 +900,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // (frag_penalty is already in beam scores via edge.penalty)
     {
         const auto tail = net[total + 1].states.GetStates();
-        const std::size_t scan = std::min<std::size_t>(BeamSize, tail.size());
+        const std::size_t scan = std::min<std::size_t>(T9BeamSize, tail.size());
         const std::size_t full_cnt = start.size() + d;
         std::vector<DecodeResult> l1;
         l1.reserve(scan);
