@@ -395,14 +395,20 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
     // immediately. Repeated context-specific choices gain influence quickly;
     // isolated unigram evidence remains deliberately weaker.
     constexpr float_t kUserEvidencePrior = 5.0;
-    constexpr float_t kGlobalEvidenceScale = 0.25;
+    // Unigram evidence is deliberately weaker than evidence for the exact
+    // previous-token context. In a context-aware transition, unrelated
+    // unigram picks must not behave like evidence for this bigram.
+    constexpr float_t kUnigramEvidenceScale = 0.25;
+    constexpr float_t kUnrelatedUnigramEvidenceScale = 0.10;
     const auto bigram_count =
         (prev == NotToken) ? 0U : BigramCount(prev, cur);
     const auto global_only_count =
         cur_count > bigram_count ? cur_count - bigram_count : 0U;
     const float_t evidence =
         static_cast<float_t>(bigram_count) +
-        kGlobalEvidenceScale * static_cast<float_t>(global_only_count);
+        (prev == NotToken ? kUnigramEvidenceScale
+                          : kUnrelatedUnigramEvidenceScale) *
+            static_cast<float_t>(global_only_count);
     if (evidence <= 0.0) {
         return 0.0;
     }
@@ -459,7 +465,18 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
         mix = b + std::log1p(std::exp(a - b));
     }
     const float_t mixed_log_prob = std::max(lm_log_prob, mix);
-    return lm_log_prob - mixed_log_prob;
+    const float_t raw_gain = mixed_log_prob - lm_log_prob;
+
+    // Confidence scaling alone is insufficient: a one-count user model can
+    // assign a very high probability to its only observed token. Bound the
+    // actual score improvement as well, with a low one-pick ceiling and a
+    // gradual increase as independent selections accumulate.
+    constexpr float_t kMaximumUserBoost = 0.18;
+    constexpr float_t kBoostEvidencePrior = 6.0;
+    const float_t max_gain =
+        kMaximumUserBoost * evidence / (evidence + kBoostEvidencePrior);
+    const float_t bounded_gain = std::min(raw_gain, max_gain);
+    return -bounded_gain;
 }
 
 std::uint64_t UserSentence::BigramKey(TokenID prev, TokenID cur) {
