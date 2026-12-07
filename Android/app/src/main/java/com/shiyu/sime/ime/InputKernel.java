@@ -239,7 +239,8 @@ public class InputKernel {
      * engine words of exactly k syllables, then every character of the first syllable.
      * Returns null when the first undecided syllable was not tapped by the user.
      */
-    private List<DecodeResult> tappedSyllableCandidates(String start, int startStripped) {
+    private List<DecodeResult> tappedSyllableCandidates(String start, int startStripped,
+            DecodeResult[] raw, int consumedInput) {
         String[] fixed = splitConfirmedPinyin(start);
         if (fixed.length == 0) return null;
         boolean[] manual = manualSyllableFlags(fixed.length);
@@ -306,8 +307,39 @@ public class InputKernel {
                 }
             }
         }
+        // [PD-V29] Engine candidates that CONTINUE past the tapped syllables and still begin with
+        // exactly those syllables, taken from the normal decode (which had them fixed). The
+        // best whole-input sentence goes right after the user's own entries, so a phrase such as
+        // 凌寒独自开 is offered after tapping "ling" instead of forcing one character at a time;
+        // the remaining continuations come after all the characters of the tapped syllable.
+        List<DecodeResult> wholeSentences = new ArrayList<>();
+        List<DecodeResult> continuations = new ArrayList<>();
+        if (raw != null) {
+            for (DecodeResult r : raw) {
+                if (r == null || r.text == null || r.text.isEmpty() || r.units == null) continue;
+                if (tuning != null && tuning.isBlocked(r.text)) continue;
+                int consumed = r.consumed + startStripped;
+                if (consumed <= consumedRun) continue;           // must go beyond the tapped part
+                String[] units = r.units.split("'");
+                if (units.length <= k) continue;
+                boolean same = true;
+                for (int i = 0; i < k; i++) {
+                    if (!run[i].equals(units[i].toLowerCase(java.util.Locale.ROOT))) { same = false; break; }
+                }
+                if (!same || !seenTexts.add(r.text)) continue;
+                DecodeResult cand = new DecodeResult(r.text, r.units, consumed, r.tokenIds,
+                        r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
+                if (consumed >= consumedInput) {
+                    if (wholeSentences.isEmpty()) wholeSentences.add(cand);
+                } else if (continuations.size() < 12) {
+                    continuations.add(cand);
+                }
+            }
+        }
+        list.addAll(wholeSentences);
         list.addAll(words);
         list.addAll(chars);
+        list.addAll(continuations);
         return list.isEmpty() ? null : list;
     }
 
@@ -1637,7 +1669,8 @@ public class InputKernel {
         // engine's guesses wait until the user has chosen. Prediction of the following
         // syllables resumes after this one is picked.
         if (chineseLayout == ChineseLayout.T9 && !start.isEmpty()) {
-            List<DecodeResult> syllableOnly = tappedSyllableCandidates(start, startStripped);
+            List<DecodeResult> syllableOnly = tappedSyllableCandidates(start, startStripped,
+                    raw, consumedInput);
             if (syllableOnly != null) out = syllableOnly;
         }
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,

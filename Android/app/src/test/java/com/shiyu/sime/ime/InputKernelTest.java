@@ -914,9 +914,11 @@ public class InputKernelTest {
 
         List<DecodeResult> list = candidates();
         assertEquals("屐", list.get(0).text);
-        assertTrue(list.stream().anyMatch(c -> "几".equals(c.text)));
-        assertTrue(list.stream().allMatch(c -> c.text.codePointCount(0, c.text.length()) == 1));
-        assertTrue(list.stream().allMatch(c -> c.consumed == 2));
+        // [PD-V29] the engine's whole sentence that starts with the tapped syllable follows the
+        // user's own entry, then every character of the tapped syllable
+        assertEquals("鸡翅", list.get(1).text);
+        assertTrue(list.stream().anyMatch(c -> "几".equals(c.text) && c.consumed == 2));
+        assertTrue(list.stream().noneMatch(c -> "家".equals(c.text)));
     }
 
     // [PD-V5]
