@@ -16,12 +16,14 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <tuple>
 
 namespace sime {
 
 namespace {
 
-constexpr std::size_t kGruCandidates = 10;
+constexpr std::size_t kGruPinyinCandidates = 10;
+constexpr std::size_t kGruT9Candidates = 12;
 constexpr float_t kGruPinyinScale = 0.60;
 constexpr float_t kGruT9Scale = 0.72;
 
@@ -81,8 +83,10 @@ void RerankWithGru(std::vector<DecodeResult>& candidates,
                    const GruReranker* reranker,
                    bool t9) {
     if (!reranker || !reranker->Ready()) return;
-    if (candidates.size() > kGruCandidates) {
-        candidates.resize(kGruCandidates);
+    const std::size_t candidate_limit =
+        t9 ? kGruT9Candidates : kGruPinyinCandidates;
+    if (candidates.size() > candidate_limit) {
+        candidates.resize(candidate_limit);
     }
     const float_t scale = t9 ? kGruT9Scale : kGruPinyinScale;
     for (auto& candidate : candidates) {
@@ -880,12 +884,16 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
             if (token.size() == 1) full_single_char_edges.push_back(edge);
         }
     }
-    for (auto& col : net) PruneNode(col.es);
+    // Keep distinct T9 edges until an incoming beam state supplies its real
+    // language-model context. Pruning them earlier with an empty context can
+    // discard words that are strong continuations of the confirmed sentence.
+    for (auto& col : net) PruneNode(col.es, nullptr,
+                                    /*defer_contextual_pruning=*/true);
 
-    for (auto& col : net) col.states.SetMaxTop(BeamSize);
+    for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
-    Process(net);
+    Process(net, /*contextual_t9_pruning=*/true);
 
     // See DecodeSentence: Layer 1 dedups with a local set so beam members
     // that don't make the 1+extra cut remain eligible for Layer 2.
@@ -897,7 +905,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // (frag_penalty is already in beam scores via edge.penalty)
     {
         const auto tail = net[total + 1].states.GetStates();
-        const std::size_t scan = std::min<std::size_t>(BeamSize, tail.size());
+        const std::size_t scan = std::min<std::size_t>(T9BeamSize, tail.size());
         const std::size_t full_cnt = start.size() + d;
         std::vector<DecodeResult> l1;
         l1.reserve(scan);
@@ -1291,8 +1299,10 @@ void Sime::InitNet(std::string_view input,
 }
 
 void Sime::PruneNode(std::vector<Link>& edges,
-                     std::unordered_map<TokenID, float_t>* score_cache) const {
-    if (edges.size() <= NodeSize) return;
+                     std::unordered_map<TokenID, float_t>* score_cache,
+                     bool defer_contextual_pruning) const {
+    if (edges.empty() || (edges.size() <= NodeSize &&
+                          !defer_contextual_pruning)) return;
 
     // Group by span = end - start (bounded by max word length ≤ ~12).
     std::size_t max_span = 0;
@@ -1326,8 +1336,41 @@ void Sime::PruneNode(std::vector<Link>& edges,
 
     for (auto& indices : groups) {
         if (indices.empty()) continue;
-        if (indices.size() <= NodeSize) {
-            for (auto idx : indices) pruned.push_back(edges[idx]);
+
+        // Multiple spelling paths can reach the same token over the same
+        // lattice span. They create the same language-model transition and
+        // displayed token, so retaining all of them wastes the per-span
+        // NodeSize budget and can evict distinct candidates. Keep the path
+        // with the lowest effective penalty; prefer exact, non-expansion,
+        // non-English paths when penalties tie. Structural sentinels remain.
+        std::vector<std::size_t> unique_indices;
+        unique_indices.reserve(indices.size());
+        std::unordered_map<TokenID, std::size_t> best_by_token;
+        best_by_token.reserve(indices.size());
+        for (const auto idx : indices) {
+            const auto& candidate = edges[idx];
+            if (candidate.id == NotToken) {
+                unique_indices.push_back(idx);
+                continue;
+            }
+            const auto found = best_by_token.find(candidate.id);
+            if (found == best_by_token.end()) {
+                best_by_token.emplace(candidate.id, unique_indices.size());
+                unique_indices.push_back(idx);
+                continue;
+            }
+            auto& kept_idx = unique_indices[found->second];
+            const auto& kept = edges[kept_idx];
+            const auto candidate_rank = std::tuple{
+                candidate.penalty, candidate.fuzzy, candidate.expansion,
+                candidate.english};
+            const auto kept_rank = std::tuple{
+                kept.penalty, kept.fuzzy, kept.expansion, kept.english};
+            if (candidate_rank < kept_rank) kept_idx = idx;
+        }
+
+        if (defer_contextual_pruning || unique_indices.size() <= NodeSize) {
+            for (const auto idx : unique_indices) pruned.push_back(edges[idx]);
             continue;
         }
 
@@ -1336,8 +1379,8 @@ void Sime::PruneNode(std::vector<Link>& edges,
         // edge.penalty already encodes the English / expansion penalties
         // set by ComputeEdgePenalties.
         std::vector<std::pair<float_t, std::size_t>> scored;
-        scored.reserve(indices.size());
-        for (auto idx : indices) {
+        scored.reserve(unique_indices.size());
+        for (auto idx : unique_indices) {
             float_t cost = get_score(edges[idx].id) + edges[idx].penalty;
             scored.emplace_back(cost, idx);
         }
@@ -1375,11 +1418,41 @@ State Sime::InitialState(const std::vector<TokenID>& context) const {
     return State(0.0, 0, pos, nullptr, last);
 }
 
-void Sime::Process(std::vector<Node>& net) const {
+void Sime::Process(std::vector<Node>& net,
+                   bool contextual_t9_pruning) const {
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
             const auto& value = *it;
+
+            if (!contextual_t9_pruning) {
+                // Preserve the existing full-pinyin and simple T9 path.
+                for (const auto& word : column.es) {
+                    Scorer::Pos cur_pos = value.pos;
+                    Scorer::Pos next_pos{};
+                    float_t step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
+                    scorer_.Back(next_pos);
+                    cur_pos = next_pos;
+
+                    float_t user_adjust = 0.0;
+                    if (user_sentence_enabled_) {
+                        user_adjust = user_sentence_.CostAdjustment(
+                            value.backtrace_token, word.id, step);
+                    }
+                    float_t next_cost =
+                        value.score + step + word.penalty + user_adjust;
+                    State next(next_cost, word.end, cur_pos, &value, word.id,
+                               word.pieces);
+                    net[word.end].states.Insert(next);
+                }
+                continue;
+            }
+
+            // T9 sentence decoding: score edges against this exact incoming
+            // language-model state first, then keep the best NodeSize edges
+            // per span. This avoids context-free PruneNode decisions that can
+            // discard a low-unigram but highly suitable continuation.
+            std::vector<std::vector<State>> by_span(net.size() - col);
             for (const auto& word : column.es) {
                 Scorer::Pos cur_pos = value.pos;
                 Scorer::Pos next_pos{};
@@ -1392,11 +1465,24 @@ void Sime::Process(std::vector<Node>& net) const {
                     user_adjust = user_sentence_.CostAdjustment(
                         value.backtrace_token, word.id, step);
                 }
-                float_t next_cost =
+                const float_t next_cost =
                     value.score + step + word.penalty + user_adjust;
-                State next(next_cost, word.end, cur_pos, &value, word.id,
-                           word.pieces);
-                net[word.end].states.Insert(next);
+                by_span[word.end - col].emplace_back(
+                    next_cost, word.end, cur_pos, &value, word.id, word.pieces);
+            }
+
+            for (auto& candidates : by_span) {
+                if (candidates.empty()) continue;
+                if (candidates.size() > NodeSize) {
+                    std::partial_sort(
+                        candidates.begin(),
+                        candidates.begin() + static_cast<std::ptrdiff_t>(NodeSize),
+                        candidates.end());
+                    candidates.resize(NodeSize);
+                }
+                for (const auto& candidate : candidates) {
+                    net[candidate.now].states.Insert(candidate);
+                }
             }
         }
     }

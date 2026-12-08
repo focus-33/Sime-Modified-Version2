@@ -133,6 +133,10 @@ private:
     // Search parameters
     static constexpr std::size_t NodeSize = 60;
     static constexpr std::size_t BeamSize = 20;
+    // T9 has substantially more pronunciation paths than direct pinyin.
+    // Keep a slightly wider per-LM-state beam to reduce early loss of valid
+    // long-word paths without increasing the global NetStates cap.
+    static constexpr std::size_t T9BeamSize = 24;
     static constexpr float_t DistancePenalty = 1.8;
     // Flat per-edge penalty for expansion edges (abbreviations / tail
     // completions). A single value — not multiplied by syllable mismatch
@@ -164,11 +168,13 @@ private:
     static void ComputeEdgePenalties(std::vector<Node>& net,
                                      std::string_view input);
     void PruneNode(std::vector<Link>& edges,
-                   std::unordered_map<TokenID, float_t>* score_cache = nullptr) const;
+                   std::unordered_map<TokenID, float_t>* score_cache = nullptr,
+                   bool defer_contextual_pruning = false) const;
 
     // Beam search
     State InitialState(const std::vector<TokenID>& context = {}) const;
-    void Process(std::vector<Node>& net) const;
+    void Process(std::vector<Node>& net,
+                 bool contextual_t9_pruning = false) const;
     static std::vector<Link> Backtrace(const State& tail_state,
                                        std::size_t end);
 
