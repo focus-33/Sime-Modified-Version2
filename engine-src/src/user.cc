@@ -384,37 +384,8 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
         total_unigram_count_ == 0) {
         return 0.0;
     }
-    const auto cur_count = UnigramCount(cur);
+    auto cur_count = UnigramCount(cur);
     if (cur_count == 0) {
-        return 0.0;
-    }
-
-    // A user pick is useful evidence, but a single pick may be accidental.
-    // Shrink the user-model mixture weight according to the amount of
-    // supporting evidence instead of applying the full configured weight
-    // immediately. Repeated context-specific choices gain influence quickly;
-    // isolated unigram evidence remains deliberately weaker.
-    constexpr float_t kUserEvidencePrior = 5.0;
-    // Unigram evidence is deliberately weaker than evidence for the exact
-    // previous-token context. In a context-aware transition, unrelated
-    // unigram picks must not behave like evidence for this bigram.
-    constexpr float_t kUnigramEvidenceScale = 0.25;
-    constexpr float_t kUnrelatedUnigramEvidenceScale = 0.10;
-    const auto bigram_count =
-        (prev == NotToken) ? 0U : BigramCount(prev, cur);
-    const auto global_only_count =
-        cur_count > bigram_count ? cur_count - bigram_count : 0U;
-    const float_t evidence =
-        static_cast<float_t>(bigram_count) +
-        (prev == NotToken ? kUnigramEvidenceScale
-                          : kUnrelatedUnigramEvidenceScale) *
-            static_cast<float_t>(global_only_count);
-    if (evidence <= 0.0) {
-        return 0.0;
-    }
-    const float_t confidence = evidence / (evidence + kUserEvidencePrior);
-    const float_t effective_weight = weight_ * confidence;
-    if (effective_weight <= 0.0 || effective_weight >= 1.0) {
         return 0.0;
     }
 
@@ -436,6 +407,7 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
     if (prev != NotToken) {
         auto prev_count = UnigramCount(prev);
         if (prev_count > 0) {
+            auto bigram_count = BigramCount(prev, cur);
             auto n_succ = DistinctSuccessors(prev);
             const float_t denom = static_cast<float_t>(prev_count);
             const float_t alpha =
@@ -456,8 +428,8 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
     // so user history can only improve the score, never worsen it.
     const float_t lm_log_prob = -lm_step;
     const float_t user_log_prob = std::log(pr_user);
-    const float_t a = lm_log_prob + std::log(1.0 - effective_weight);
-    const float_t b = user_log_prob + std::log(effective_weight);
+    const float_t a = lm_log_prob + std::log(1.0 - weight_);
+    const float_t b = user_log_prob + std::log(weight_);
     float_t mix;
     if (a > b) {
         mix = a + std::log1p(std::exp(b - a));
@@ -465,18 +437,7 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
         mix = b + std::log1p(std::exp(a - b));
     }
     const float_t mixed_log_prob = std::max(lm_log_prob, mix);
-    const float_t raw_gain = mixed_log_prob - lm_log_prob;
-
-    // Confidence scaling alone is insufficient: a one-count user model can
-    // assign a very high probability to its only observed token. Bound the
-    // actual score improvement as well, with a low one-pick ceiling and a
-    // gradual increase as independent selections accumulate.
-    constexpr float_t kMaximumUserBoost = 0.18;
-    constexpr float_t kBoostEvidencePrior = 6.0;
-    const float_t max_gain =
-        kMaximumUserBoost * evidence / (evidence + kBoostEvidencePrior);
-    const float_t bounded_gain = std::min(raw_gain, max_gain);
-    return -bounded_gain;
+    return lm_log_prob - mixed_log_prob;
 }
 
 std::uint64_t UserSentence::BigramKey(TokenID prev, TokenID cur) {
