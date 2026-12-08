@@ -59,4 +59,9 @@ public final class SimeEngineDecoder implements Decoder {
     public void flushUserSentence() {
         engine.flushUserSentence();
     }
+
+    @Override
+    public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
+        engine.setUserWords(texts, pieces, evidence, negative);
+    }
 }

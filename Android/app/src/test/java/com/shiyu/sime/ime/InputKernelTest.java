@@ -36,6 +36,20 @@ public class InputKernelTest {
         int numSentenceCalls = 0;
         int t9PinyinCalls = 0;
         int getTokensCalls = 0;
+        // [PD-V31] last personal words handed to the decoder
+        String[] userTexts = new String[0];
+        String[] userPieces = new String[0];
+        float[] userEvidence = new float[0];
+        float[] userNegative = new float[0];
+
+        @Override
+        public void setUserWords(String[] texts, String[] pieces, float[] evidence,
+                                 float[] negative) {
+            userTexts = texts;
+            userPieces = pieces;
+            userEvidence = evidence;
+            userNegative = negative;
+        }
 
         @Override
         public DecodeResult[] decodeSentence(String pinyin, int limit) {
@@ -941,6 +955,22 @@ public class InputKernelTest {
         assertEquals("煮豆燃豆", list.get(2).text);
         assertEquals(12, list.get(2).consumed);
         assertEquals("煮豆燃", list.get(3).text);
+    }
+
+    // [PD-V31]
+    @Test
+    public void personalDictionaryIsHandedToTheDecoderWithInitialEvidence() {
+        kernel.setPersonalDictionary(Arrays.asList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("菲利", "feili"),
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+
+        snap(); // let the engine thread finish
+        assertEquals(2, decoder.userTexts.length);
+        assertEquals("菲利", decoder.userTexts[0]);
+        assertEquals("fei'li", decoder.userPieces[0]);
+        assertEquals("ji'chi", decoder.userPieces[1]);
+        assertEquals(2f, decoder.userEvidence[0], 0f);
+        assertEquals(0f, decoder.userNegative[0], 0f);
     }
 
     // [PD-V5]

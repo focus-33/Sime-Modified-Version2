@@ -74,6 +74,8 @@ public class SimeEngine {
     private static native String nativeVocabSignature();
     private static native void nativeSetUserSentenceEnabled(boolean enabled);
     private static native void nativeLearnUserSentence(int[] context, int[] tokens);
+    private static native void nativeSetUserWords(String[] texts, String[] pieces,
+                                                  float[] evidence, float[] negative);
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
@@ -248,6 +250,15 @@ public class SimeEngine {
      * accumulated learns have happened. Cheap when engine isn't ready —
      * just a no-op.
      */
+    /**
+     * [PD-V31] Hand the personal words (text, reading with syllable separators, positive and
+     * negative evidence) to the engine so they take part in decoding as lattice edges.
+     */
+    public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
+        if (!ready) return;
+        nativeSetUserWords(texts, pieces, evidence, negative);
+    }
+
     public void learnUserSentence(int[] context, int[] tokens) {
         if (!ready || tokens == null || tokens.length == 0) return;
         nativeLearnUserSentence(context != null ? context : new int[0], tokens);

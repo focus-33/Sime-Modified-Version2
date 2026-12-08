@@ -617,4 +617,9 @@ public final class TunedDecoder implements Decoder {
         for (DecodeResult r : list) max = Math.max(max, r.consumed);
         return max;
     }
+
+    @Override
+    public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
+        base.setUserWords(texts, pieces, evidence, negative);
+    }
 }

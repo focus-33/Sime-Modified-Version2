@@ -10,9 +10,11 @@
 #include "ustr.h"
 
 #include <jni.h>
+#include <cstdint>
 #include <android/log.h>
 #include <memory>
 #include <string>
+#include <vector>
 
 #define TAG "SimeJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  TAG, __VA_ARGS__)
@@ -261,6 +263,81 @@ Java_com_shiyu_sime_SimeEngine_nativeLearnUserSentence(
             reinterpret_cast<jint*>(tokens.data()));
     }
     g_sime->LearnUserSentence(ctx, tokens);
+}
+
+} // extern "C"
+
+// [PD-V31] Personal words (personal dictionary / self-made words) for the lattice.
+// jstring is UTF-16; GetStringUTFChars would give "modified UTF-8" and mangle characters
+// outside the BMP (rare hanzi), so encode UTF-8 by hand.
+static std::string Utf8FromJString(JNIEnv* env, jstring str) {
+    std::string out;
+    if (!str) return out;
+    const jsize n = env->GetStringLength(str);
+    const jchar* chars = env->GetStringChars(str, nullptr);
+    if (!chars) return out;
+    for (jsize i = 0; i < n; ++i) {
+        uint32_t cp = chars[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n) {
+            const uint32_t lo = chars[i + 1];
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                ++i;
+            }
+        }
+        if (cp < 0x80) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+    env->ReleaseStringChars(str, chars);
+    return out;
+}
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_shiyu_sime_SimeEngine_nativeSetUserWords(
+    JNIEnv* env, jclass /*clazz*/,
+    jobjectArray texts, jobjectArray pieces,
+    jfloatArray evidence, jfloatArray negative) {
+    if (!g_sime || !g_sime->Ready()) return;
+    std::vector<sime::Sime::UserWordInput> words;
+    if (texts && pieces && evidence && negative) {
+        const jsize n = env->GetArrayLength(texts);
+        if (env->GetArrayLength(pieces) == n && env->GetArrayLength(evidence) == n &&
+            env->GetArrayLength(negative) == n && n > 0) {
+            std::vector<jfloat> ev(static_cast<std::size_t>(n));
+            std::vector<jfloat> ng(static_cast<std::size_t>(n));
+            env->GetFloatArrayRegion(evidence, 0, n, ev.data());
+            env->GetFloatArrayRegion(negative, 0, n, ng.data());
+            words.reserve(static_cast<std::size_t>(n));
+            for (jsize i = 0; i < n; ++i) {
+                jstring t = static_cast<jstring>(env->GetObjectArrayElement(texts, i));
+                jstring p = static_cast<jstring>(env->GetObjectArrayElement(pieces, i));
+                sime::Sime::UserWordInput in;
+                in.text = Utf8FromJString(env, t);
+                in.pieces = Utf8FromJString(env, p);
+                in.evidence = ev[static_cast<std::size_t>(i)];
+                in.negative = ng[static_cast<std::size_t>(i)];
+                if (t) env->DeleteLocalRef(t);
+                if (p) env->DeleteLocalRef(p);
+                words.push_back(std::move(in));
+            }
+        }
+    }
+    g_sime->SetUserWords(words);
 }
 
 } // extern "C"

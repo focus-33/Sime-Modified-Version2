@@ -5,6 +5,7 @@
 #include "state.h"
 #include "dict.h"
 #include "user.h"
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <memory>
@@ -23,6 +24,7 @@ struct DecodeResult {
     std::vector<TokenID> tokens;  // token IDs for LM context
     float_t score = 0.0;    // larger is better (negative log probability negated)
     std::size_t cnt = 0;     // bytes of input consumed
+    bool user_word = false;  // [PD-V31] contains a personal word (no token ids for it)
 };
 
 class Sime {
@@ -59,6 +61,16 @@ public:
     // when the LM is regenerated and TokenIDs no longer mean the same
     // thing. Empty until/unless an LM was successfully loaded.
     const std::string& VocabSignature() const { return vocab_sig_; }
+    // [PD-V31] Personal words (personal dictionary / self-made words). They enter the
+    // lattice as edges next to the dictionary words, so the search decides in context.
+    struct UserWordInput {
+        std::string text;      // UTF-8
+        std::string pieces;    // reading with syllable separators, e.g. "fei'li"
+        float evidence = 0;    // E: confirmed uses (+ the initial evidence)
+        float negative = 0;    // N: weak evidence against
+    };
+    void SetUserWords(const std::vector<UserWordInput>& words);
+
     void LearnUserSentence(const std::vector<TokenID>& context,
                            const std::vector<TokenID>& sentence);
     // UTF-8 text for a single token id, sourced from the dict's
@@ -123,6 +135,7 @@ private:
         bool expansion = false;        // tail-expansion edge (lower priority in PruneNode)
         bool english = false;          // edge from English DAT (lower priority than full pinyin)
         bool fuzzy = false;            // [PD-V23] en/eng, in/ing fuzzy edge (penalised)
+        std::int32_t user = -1;        // [PD-V31] index into user_words_, -1 for none
     };
 
     struct Node {
@@ -149,6 +162,14 @@ private:
     static constexpr float_t ExpansionPenalty = 5.5;
     // [PD-V23] Same value as FuzzyPinyinRules.DEFAULT_PENALTY on the Java side.
     static constexpr float_t FuzzyPenalty = 1.25;
+    // [PD-V31] Personal-word cost model (tunable; lower cost is better):
+    //   cost = syllables * UserWordSyllableCost - UserWordMaxGain * C,  C = E / (E + 5 + N)
+    // so a single pick (small E) only gives a small advantage and the advantage never exceeds
+    // UserWordMaxGain. UserWordSyllableCost sits a little below the typical cost of a
+    // well-predicted syllable in a good sentence.
+    static constexpr float_t UserWordSyllableCost = 3.2;
+    static constexpr float_t UserWordMaxGain = 4.0;
+    static constexpr float_t UserEvidencePrior = 5.0;
     static constexpr float_t ExpansionPenaltyShort = 4.0;
     // Flat penalty for English edges so Chinese full-pinyin matches rank
     // higher in beam search and Layer 2, while common English words
@@ -205,6 +226,15 @@ private:
     // between calls. Serialize public decode/cache entry points so const
     // callers may safely share one Sime instance across threads.
     mutable std::mutex decode_mutex_;
+
+    // [PD-V31] Personal words as lattice edges (digit/T9 input).
+    struct UserWord {
+        std::u32string text;
+        std::string pieces;   // "fei'li"
+        std::string t9;       // key digits of the letters, "3454"
+        float_t cost = 0;
+    };
+    std::vector<UserWord> user_words_;
 
     // Resources
     Dict dict_;

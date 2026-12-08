@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 #include "common.h"
 #include "score.h"
@@ -17,6 +18,7 @@ struct State {
     const State* backtrace_state = nullptr;
     TokenID backtrace_token = 0;
     const char* backtrace_pieces = nullptr;
+    std::int32_t backtrace_user = -1;   // [PD-V31] index of a personal word, -1 for none
 
     State() = default;
 
@@ -25,7 +27,8 @@ struct State {
           Scorer::Pos pos,
           const State* backtrace_state,
           TokenID backtrace_token,
-          const char* backtrace_pieces = nullptr);
+          const char* backtrace_pieces = nullptr,
+          std::int32_t backtrace_user = -1);
 
     bool operator<(const State& r) const {
         return score < r.score;

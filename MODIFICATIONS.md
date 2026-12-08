@@ -399,3 +399,20 @@ v26 的包里 `CandidatesBar.applyExpandAlignment()` 后面多了一个 `}`，�
    然后才是记住的词。`InputKernel.sentenceLeadingParts`。
 3. **“字”排第二的原因**：v12 的“学过的词在输入开头复用”会把练过的单字（“字”的码 94 是这串输入的开头）插到整句后面。
    现在只复用 2 字及以上的词。
+
+## v31（`[PD-V31]`）第 1 步：个人词条作为引擎词图里的边（九宫格数字输入）
+目标架构的第一步：让引擎自己在词图里使用个人词条，而不是 Java 层把候选硬插进去。
+- `engine-src`：`Sime::SetUserWords`（新）把个人词条（文字、带音节分隔的读音、证据 E、负证据 N）存进引擎；
+  `InitNumNet` 里，数字串从某一列开始的按键码与词条读音一致，就加一条 `Link`（`user >= 0`，`id = NotToken`），
+  词条因此可以出现在句首、句中、句尾，和词典里的词一起由搜索统一打分。
+- 代价模型（`sime.h`，可调）：`cost = 音节数 × UserWordSyllableCost(3.2) − UserWordMaxGain(4.0) × C`，
+  `C = E / (E + 5 + N)`，N 上限 3。证据越少，优势越小，优势永不超过 `UserWordMaxGain`；代价越小越好。
+- 个人词条没有词编号：不进语言模型上下文、不进引擎自己的学习；`PruneNode` 不会剪掉它们；
+  含个人词条的整句不参加 GRU 重排（`DecodeResult.user_word`）；第二层（词级）候选也包含它们。
+- `State` 记录 `backtrace_user`；`ToText`、`ExtractUnits`、`Backtrace` 识别个人词条边。
+- Java：`Decoder.setUserWords`（默认空实现）→ `SimeEngine.nativeSetUserWords`（JNI，用 UTF-16 手工转 UTF-8，
+  避免生僻字出错）；`InputKernel.setPersonalDictionary` 在更新词条时推送，初始证据 E0=2、N=0（第 2 步再接入证据的增减）。
+- **没有改动现有 Java 层的候选注入**（整串匹配、开头、结尾、点选音节）。两条路径会产生相同文字的候选，由现有的去重处理；
+  等这一步验证通过后，再在后面的步骤里移除旧补丁。
+- 当前只覆盖九宫格数字输入的数字列；全键盘、已点选字母前缀、模糊拼音匹配留到后面的步骤。
+验证限制：C++/Java 均未编译、未运行；请用 GitHub Actions 构建并实测，打分常数需要依据测试结果调整。

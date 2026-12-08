@@ -81,4 +81,11 @@ public interface Decoder {
         DecodeResult[] r = decodeNumSentence("", digits, 0);
         return (r.length > 0 && r[0].units != null) ? r[0].units : "";
     }
+
+    /**
+     * [PD-V31] Personal words for the decoder (default: ignored). Parallel arrays: text,
+     * reading with syllable separators ("fei'li"), positive evidence E, negative evidence N.
+     */
+    default void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
+    }
 }

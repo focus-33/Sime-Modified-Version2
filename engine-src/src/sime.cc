@@ -90,6 +90,9 @@ void RerankWithGru(std::vector<DecodeResult>& candidates,
     }
     const float_t scale = t9 ? kGruT9Scale : kGruPinyinScale;
     for (auto& candidate : candidates) {
+        // [PD-V31] a personal word has no token ids; scoring the shortened token list
+        // would reward or punish the sentence for the wrong reason
+        if (candidate.user_word) continue;
         candidate.score += scale * reranker->Score(candidate.tokens, t9);
     }
     std::stable_sort(candidates.begin(), candidates.end(),
@@ -154,6 +157,21 @@ std::string MakeVocabSignature(const std::filesystem::path& dict_path,
 //                  -> the restored (typed) spelling gets a final 'g'
 // Succeeds only if the final sits exactly at the end of one syllable. The restored string
 // keeps the typed spelling so units/letter counts agree with the typed digits.
+// [PD-V31] T9 key of a lower-case pinyin letter, 0 if it is not a letter.
+char T9KeyOf(char c) {
+    switch (c) {
+        case 'a': case 'b': case 'c': return '2';
+        case 'd': case 'e': case 'f': return '3';
+        case 'g': case 'h': case 'i': return '4';
+        case 'j': case 'k': case 'l': return '5';
+        case 'm': case 'n': case 'o': return '6';
+        case 'p': case 'q': case 'r': case 's': return '7';
+        case 't': case 'u': case 'v': return '8';
+        case 'w': case 'x': case 'y': case 'z': return '9';
+        default: return 0;
+    }
+}
+
 bool RestoreFuzzyPieces(const char* pieces, std::size_t letter_pos,
                         bool is_en, bool add, std::string* restored) {
     if (pieces == nullptr) return false;
@@ -274,6 +292,40 @@ bool Sime::LoadUserSentence(const std::filesystem::path& path) {
 bool Sime::SaveUserSentence(const std::filesystem::path& path) const {
     return user_sentence_.Save(path, vocab_sig_,
         [this](TokenID id) { return TokenText(id); });
+}
+
+void Sime::SetUserWords(const std::vector<UserWordInput>& words) {
+    std::vector<UserWord> built;
+    built.reserve(words.size());
+    for (const auto& w : words) {
+        if (w.text.empty() || w.pieces.empty()) continue;
+        UserWord u;
+        u.text = ustr::ToU32(w.text);
+        if (u.text.empty()) continue;
+        std::size_t syllables = 0;
+        bool in_syllable = false;
+        bool ok = true;
+        for (char raw : w.pieces) {
+            if (raw == '\'') { in_syllable = false; u.pieces.push_back(raw); continue; }
+            const char lower = (raw >= 'A' && raw <= 'Z') ? static_cast<char>(raw + 32) : raw;
+            const char key = T9KeyOf(lower);
+            if (key == 0) { ok = false; break; }
+            if (!in_syllable) { ++syllables; in_syllable = true; }
+            u.pieces.push_back(lower);
+            u.t9.push_back(key);
+        }
+        if (!ok || u.t9.empty() || syllables == 0) continue;
+        const float_t e = w.evidence > 0 ? w.evidence : 0;
+        const float_t n = w.negative < 0 ? 0 : (w.negative > 3 ? 3 : w.negative);
+        const float_t c = e / (e + UserEvidencePrior + n);
+        float_t cost = static_cast<float_t>(syllables) * UserWordSyllableCost
+                       - UserWordMaxGain * c;
+        if (cost < 0.5) cost = 0.5;
+        u.cost = cost;
+        built.push_back(std::move(u));
+    }
+    std::lock_guard<std::mutex> lock(decode_mutex_);
+    user_words_ = std::move(built);
 }
 
 void Sime::LearnUserSentence(const std::vector<TokenID>& context,
@@ -578,6 +630,26 @@ void Sime::InitNumNet(std::string_view start,
                 }
             }
         }
+
+        // [PD-V31] Personal words (personal dictionary / self-made words): every word whose
+        // key digits start here becomes an edge, so it can sit at the start, middle or end of
+        // a sentence and compete with the dictionary words on equal terms. Its whole cost is
+        // in Link::penalty (see SetUserWords); it has no token id, so it never reaches the
+        // language-model context or the engine's own learning.
+        if (fuzzy_store != nullptr) {
+            for (std::size_t i = 0; i < user_words_.size(); ++i) {
+                const auto& uw = user_words_[i];
+                const std::size_t len = uw.t9.size();
+                if (len == 0 || s + len > total) continue;
+                if (num_suffix.size() < len ||
+                    num_suffix.compare(0, len, uw.t9) != 0) {
+                    continue;
+                }
+                net[s].es.push_back({s, s + len, NotToken, uw.pieces.c_str(), uw.cost,
+                                     false, false, false,
+                                     static_cast<std::int32_t>(i)});
+            }
+        }
     }
 
     // Letter-side boundary expansion (mirrors InitNet): fire FWWPP at
@@ -798,7 +870,7 @@ std::string Sime::ExtractUnits(const std::vector<Link>& path,
                                std::string_view input) {
     std::string py;
     for (const auto& link : path) {
-        if (link.id == NotToken) continue;
+        if (link.id == NotToken && link.user < 0) continue;  // [PD-V31]
         if (!link.pieces || link.pieces[0] == '\0') continue;
         if (!py.empty()) py += '\'';
         py += AbbreviatePieces(link.pieces,
@@ -916,9 +988,12 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
             if (text.empty() || !l1_seen.insert(text).second) continue;
             std::string py = ExtractUnits(path, combined_input);
 
+            const bool has_user = std::any_of(
+                path.begin(), path.end(), [](const Link& l) { return l.user >= 0; });
             l1.push_back({std::move(text), std::move(py),
                           ExtractTokens(path),
                           -tail[rank].score, full_cnt});
+            l1.back().user_word = has_user;  // [PD-V31]
         }
         std::sort(l1.begin(), l1.end(),
                   [](const DecodeResult& a, const DecodeResult& b) {
@@ -949,7 +1024,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
         ++l2_col;
     }
     for (const auto& edge : net[l2_col].es) {
-        if (edge.id == NotToken) continue;
+        if (edge.id == NotToken && edge.user < 0) continue;  // [PD-V31]
 
         std::u32string text_u32 = ToText(edge);
         if (text_u32.empty()) continue;
@@ -967,11 +1042,12 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
         // Use edge.penalty (English + expansion, set by
         // ComputeEdgePenalties) so L2 score sits on the same coordinate
         // system as L1: -(LM unigram + edge.penalty) - dist_penalty.
+        // [PD-V31] a personal word has no unigram: its whole cost is edge.penalty.
         Scorer::Pos epos{};
         Scorer::Pos enext{};
-        float_t score = -scorer_.ScoreMove(epos, edge.id, enext)
-                        - dist_penalty
-                        - edge.penalty;
+        float_t score = (edge.user >= 0)
+            ? -dist_penalty - edge.penalty
+            : -scorer_.ScoreMove(epos, edge.id, enext) - dist_penalty - edge.penalty;
 
         std::string edge_py = edge.pieces
             ? AbbreviatePieces(edge.pieces, slice)
@@ -981,7 +1057,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
             best_l2,
             l2_index_by_text,
             {std::move(text_utf8), std::move(edge_py),
-             ExtractTokens({edge}), score, cnt});
+             ExtractTokens({edge}), score, cnt, edge.user >= 0});
     }
 
     // These edges were removed only by the per-span beam cap, not by the
@@ -1337,6 +1413,18 @@ void Sime::PruneNode(std::vector<Link>& edges,
     for (auto& indices : groups) {
         if (indices.empty()) continue;
 
+        // [PD-V31] Personal words are never pruned (and do not use up NodeSize slots).
+        {
+            std::vector<std::size_t> normal;
+            normal.reserve(indices.size());
+            for (const auto idx : indices) {
+                if (edges[idx].user >= 0) pruned.push_back(edges[idx]);
+                else normal.push_back(idx);
+            }
+            indices = std::move(normal);
+            if (indices.empty()) continue;
+        }
+
         // Multiple spelling paths can reach the same token over the same
         // lattice span. They create the same language-model transition and
         // displayed token, so retaining all of them wastes the per-span
@@ -1428,6 +1516,12 @@ void Sime::Process(std::vector<Node>& net,
             if (!contextual_t9_pruning) {
                 // Preserve the existing full-pinyin and simple T9 path.
                 for (const auto& word : column.es) {
+                    if (word.user >= 0) {  // [PD-V31] cost is in word.penalty; LM state kept
+                        State next(value.score + word.penalty, word.end, value.pos, &value,
+                                   NotToken, word.pieces, word.user);
+                        net[word.end].states.Insert(next);
+                        continue;
+                    }
                     Scorer::Pos cur_pos = value.pos;
                     Scorer::Pos next_pos{};
                     float_t step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
@@ -1454,6 +1548,12 @@ void Sime::Process(std::vector<Node>& net,
             // discard a low-unigram but highly suitable continuation.
             std::vector<std::vector<State>> by_span(net.size() - col);
             for (const auto& word : column.es) {
+                if (word.user >= 0) {  // [PD-V31] never competes for the per-span NodeSize slots
+                    State next(value.score + word.penalty, word.end, value.pos, &value,
+                               NotToken, word.pieces, word.user);
+                    net[word.end].states.Insert(next);
+                    continue;
+                }
                 Scorer::Pos cur_pos = value.pos;
                 Scorer::Pos next_pos{};
                 float_t step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
@@ -1498,6 +1598,7 @@ std::vector<Sime::Link> Sime::Backtrace(
         path.push_back({prev->now, state->now,
                         state->backtrace_token,
                         state->backtrace_pieces});
+        path.back().user = state->backtrace_user;  // [PD-V31]
         state = prev;
     }
     std::reverse(path.begin(), path.end());
@@ -1508,6 +1609,10 @@ std::vector<Sime::Link> Sime::Backtrace(
 }
 
 std::u32string Sime::ToText(const Link& n) const {
+    if (n.user >= 0) {  // [PD-V31]
+        const auto idx = static_cast<std::size_t>(n.user);
+        return idx < user_words_.size() ? user_words_[idx].text : std::u32string{};
+    }
     if (n.id == NotToken) {
         return {};
     }

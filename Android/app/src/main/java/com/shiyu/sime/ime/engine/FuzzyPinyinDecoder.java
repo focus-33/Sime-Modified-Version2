@@ -306,4 +306,9 @@ public final class FuzzyPinyinDecoder implements Decoder {
     @Override public void flushUserSentence() { base.flushUserSentence(); }
     @Override public void onUserCommit(String text) { base.onUserCommit(text); }
     @Override public String bestNumUnits(String digits) { return base.bestNumUnits(digits); }
+
+    @Override
+    public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
+        base.setUserWords(texts, pieces, evidence, negative);
+    }
 }

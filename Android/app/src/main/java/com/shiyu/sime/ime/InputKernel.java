@@ -450,7 +450,36 @@ public class InputKernel {
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> { personalDictionary = copy; clearDecodeCache(); });
+        engineRunner.post(() -> {
+            personalDictionary = copy;
+            pushUserWordsToEngine(copy);
+            clearDecodeCache();
+        });
+    }
+
+    /** Initial evidence of a personal-dictionary word (the user added it on purpose). */
+    private static final float PERSONAL_WORD_INITIAL_EVIDENCE = 2f;
+
+    /** [PD-V31] Give the decoder the personal words so it can use them anywhere in a sentence. */
+    private void pushUserWordsToEngine(List<QuickPhraseStore.Entry> entries) {
+        int n = 0;
+        for (QuickPhraseStore.Entry e : entries) {
+            if (!e.text.isEmpty() && !e.pinyin.isEmpty()) n++;
+        }
+        String[] texts = new String[n];
+        String[] pieces = new String[n];
+        float[] evidence = new float[n];
+        float[] negative = new float[n];
+        int i = 0;
+        for (QuickPhraseStore.Entry e : entries) {
+            if (e.text.isEmpty() || e.pinyin.isEmpty()) continue;
+            texts[i] = e.text;
+            pieces[i] = segmentPersonalPinyin(e.pinyin);
+            evidence[i] = PERSONAL_WORD_INITIAL_EVIDENCE;
+            negative[i] = 0f;
+            i++;
+        }
+        decoder.setUserWords(texts, pieces, evidence, negative);
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
