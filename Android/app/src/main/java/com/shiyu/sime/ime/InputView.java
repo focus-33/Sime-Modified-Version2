@@ -1,5 +1,4 @@
 package com.shiyu.sime.ime;
-
 import android.content.Context;
 import android.util.AttributeSet;
 import android.view.View;
