@@ -58,6 +58,8 @@ public final class ContextualSelectionMemory {
     private final File file;
     /** Keyed by pronunciation plus surrounding token context; latest choice wins. */
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    private int importBatchDepth;
+    private boolean importBatchDirty;
 
     public ContextualSelectionMemory(File file) {
         this.file = file;
@@ -172,6 +174,31 @@ public final class ContextualSelectionMemory {
         return adjusted;
     }
 
+    /** Defer import persistence and capacity trimming until the batch is complete. */
+    public synchronized void beginImportBatch() {
+        importBatchDepth++;
+    }
+
+    /** Flush a completed import batch with one trim and one disk write. */
+    public synchronized void endImportBatch() {
+        if (importBatchDepth <= 0) throw new IllegalStateException("No import batch is active");
+        importBatchDepth--;
+        if (importBatchDepth == 0 && importBatchDirty) {
+            trim();
+            importBatchDirty = false;
+            save();
+        }
+    }
+
+    private void persistImportedMutation() {
+        if (importBatchDepth > 0) {
+            importBatchDirty = true;
+        } else {
+            trim();
+            save();
+        }
+    }
+
     /** Merge one validated record from a portable UTF-8 learning backup. */
     public synchronized void mergeImported(String pinyin, String text, int[] left,
                                            int[] target, int[] right,
@@ -193,8 +220,7 @@ public final class ContextualSelectionMemory {
             mergedTime = Math.max(updatedAt, old.updatedAt);
         }
         entries.put(k, new Entry(normalized, text, l, t, r, mergedUses, mergedTime));
-        trim();
-        save();
+        persistImportedMutation();
     }
 
     public synchronized List<Entry> entries() {

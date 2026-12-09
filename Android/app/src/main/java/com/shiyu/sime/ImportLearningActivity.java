@@ -128,12 +128,24 @@ public final class ImportLearningActivity extends Activity {
         LearnedSentenceStore sentenceStore = new LearnedSentenceStore(new File(dir, "learned_sentences.txt"));
         ContextualSelectionMemory contextStore = new ContextualSelectionMemory(
                 new File(dir, "contextual_selection_memory.txt"));
-        for (SentenceRow row : sentences) {
-            sentenceStore.mergeImported(row.layout, row.code, row.pinyin, row.text, row.uses, row.updated);
+        sentenceStore.beginImportBatch();
+        try {
+            for (SentenceRow row : sentences) {
+                sentenceStore.mergeImported(row.layout, row.code, row.pinyin, row.text,
+                        row.uses, row.updated);
+            }
+        } finally {
+            sentenceStore.endImportBatch();
         }
-        for (ContextRow row : contexts) {
-            contextStore.mergeImported(row.pinyin, row.text, row.left, row.target, row.right,
-                    row.uses, row.updated);
+
+        contextStore.beginImportBatch();
+        try {
+            for (ContextRow row : contexts) {
+                contextStore.mergeImported(row.pinyin, row.text, row.left, row.target,
+                        row.right, row.uses, row.updated);
+            }
+        } finally {
+            contextStore.endImportBatch();
         }
 
         String nativeResult = "原生记录：无";

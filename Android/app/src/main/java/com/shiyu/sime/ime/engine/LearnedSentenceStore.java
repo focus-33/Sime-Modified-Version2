@@ -57,6 +57,8 @@ public final class LearnedSentenceStore {
 
     private final File file;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    private int importBatchDepth;
+    private boolean importBatchDirty;
 
     public LearnedSentenceStore(File file) {
         this.file = file;
@@ -66,6 +68,31 @@ public final class LearnedSentenceStore {
     /** Return a stable snapshot of all learned sentences for backup/export. */
     public synchronized List<Entry> entries() {
         return new ArrayList<>(entries.values());
+    }
+
+    /** Defer import persistence and capacity trimming until the batch is complete. */
+    public synchronized void beginImportBatch() {
+        importBatchDepth++;
+    }
+
+    /** Flush a completed import batch with one trim and one disk write. */
+    public synchronized void endImportBatch() {
+        if (importBatchDepth <= 0) throw new IllegalStateException("No import batch is active");
+        importBatchDepth--;
+        if (importBatchDepth == 0 && importBatchDirty) {
+            trim();
+            importBatchDirty = false;
+            save();
+        }
+    }
+
+    private void persistImportedMutation() {
+        if (importBatchDepth > 0) {
+            importBatchDirty = true;
+        } else {
+            trim();
+            save();
+        }
     }
 
     /** Merge one validated record from a portable UTF-8 learning backup. */
@@ -81,8 +108,7 @@ public final class LearnedSentenceStore {
         long mergedTime = Math.max(updatedAt, old == null ? 0L : old.updatedAt);
         entries.put(k, new Entry(layout, normalizedCode, normalizedPinyin,
                 text, mergedUses, mergedTime));
-        trim();
-        save();
+        persistImportedMutation();
     }
 
     /** [PD-V7] Forget every learned sentence. */
