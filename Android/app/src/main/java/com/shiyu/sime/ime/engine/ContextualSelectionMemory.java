@@ -327,8 +327,13 @@ public final class ContextualSelectionMemory {
 
     private void trim() {
         if (entries.size() <= MAX_ENTRIES) return;
+        final long now = System.currentTimeMillis();
         List<Entry> all = new ArrayList<>(entries.values());
-        all.sort(Comparator.comparingInt((Entry e) -> e.uses)
+        // Keep capacity management consistent with the time-decayed ranking model.
+        // Raw counters alone let stale high-frequency contexts crowd out fresh ones.
+        all.sort(Comparator
+                .comparingDouble((Entry e) -> LearningWeight.effectiveEvidence(
+                        e.uses, e.updatedAt, now))
                 .thenComparingLong(e -> e.updatedAt));
         int remove = entries.size() - MAX_ENTRIES;
         for (int i = 0; i < remove; i++) {

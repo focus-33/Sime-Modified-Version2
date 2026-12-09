@@ -289,8 +289,14 @@ public final class LearnedSentenceStore {
 
     private void trim() {
         if (entries.size() <= MAX_ENTRIES) return;
+        final long now = System.currentTimeMillis();
         List<Entry> all = new ArrayList<>(entries.values());
-        all.sort(Comparator.comparingInt((Entry e) -> e.uses)
+        // Capacity eviction must use the same decayed evidence as candidate ranking.
+        // Otherwise old high-use records can occupy slots indefinitely and displace
+        // newer, currently relevant learning records.
+        all.sort(Comparator
+                .comparingDouble((Entry e) -> LearningWeight.effectiveEvidence(
+                        e.uses, e.updatedAt, now))
                 .thenComparingLong(e -> e.updatedAt));
         int remove = entries.size() - MAX_ENTRIES;
         for (int i = 0; i < remove; i++) {
