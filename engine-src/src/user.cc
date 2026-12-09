@@ -472,7 +472,8 @@ float_t UserSentence::CostAdjustment(TokenID prev, TokenID cur,
     // actual score improvement as well, with a low one-pick ceiling and a
     // gradual increase as independent selections accumulate.
     constexpr float_t kMaximumUserBoost = 0.18;
-    constexpr float_t kBoostEvidencePrior = 6.0;
+    // Keep the native score ceiling on the same evidence curve as LearningWeight.java.
+    constexpr float_t kBoostEvidencePrior = 5.0;
     const float_t max_gain =
         kMaximumUserBoost * evidence / (evidence + kBoostEvidencePrior);
     const float_t bounded_gain = std::min(raw_gain, max_gain);

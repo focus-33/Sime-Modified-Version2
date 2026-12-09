@@ -33,9 +33,6 @@ public final class ContextualSelectionMemory {
     private static final int MAX_ENTRIES = 3000;
     private static final int MAX_CONTEXT = 2;
     private static final int MIN_CONTEXT_USES = 2;
-    private static final float MAX_BOOST = 0.18f;
-    private static final float EVIDENCE_SMOOTHING = 5.0f;
-    private static final long EVIDENCE_HALF_LIFE_MS = 180L * 24L * 60L * 60L * 1000L;
 
     public static final class Entry {
         public final String pinyin;
@@ -164,9 +161,9 @@ public final class ContextualSelectionMemory {
             // sentences. A weak cross-context preference appears only after
             // repeated confirmations of the same pronunciation/text pair.
             float globalBoost = globalUses < 3 ? 0f
-                    : MAX_BOOST * 0.35f * globalEvidence
-                            / (globalEvidence + EVIDENCE_SMOOTHING);
-            float boost = Math.min(MAX_BOOST, Math.max(globalBoost, contextualBoost));
+                    : LearningWeight.boost(globalEvidence) * 0.35f;
+            float boost = Math.min(LearningWeight.MAX_BOOST,
+                    Math.max(globalBoost, contextualBoost));
             adjusted.add(new DecodeResult(candidate.text, candidate.units,
                     candidate.consumed, candidate.tokenIds, candidate.score + boost,
                     candidate.fuzzyMatchCount, candidate.fuzzyPenalty));
@@ -216,17 +213,12 @@ public final class ContextualSelectionMemory {
         if (learned.length == 1 && overlap == 1) contextStrength = 0.55f;
         else if (learned.length == 2 && overlap == 2) contextStrength = 1.0f;
         else contextStrength = 0.45f;
-        float confidence = evidence / (evidence + EVIDENCE_SMOOTHING);
-        return MAX_BOOST * contextStrength * confidence;
+        return LearningWeight.boost(evidence) * contextStrength;
     }
 
     /** Evidence decays gradually; a stale one-off selection cannot remain influential forever. */
     private static float effectiveEvidence(Entry entry, long now) {
-        if (entry.uses <= 0) return 0f;
-        if (entry.updatedAt <= 0L) return entry.uses;
-        long age = Math.max(0L, now - entry.updatedAt);
-        double decay = Math.exp(-0.6931471805599453d * age / EVIDENCE_HALF_LIFE_MS);
-        return (float) (entry.uses * decay);
+        return LearningWeight.effectiveEvidence(entry.uses, entry.updatedAt, now);
     }
 
     private static int suffixOverlap(int[] learned, int[] current) {

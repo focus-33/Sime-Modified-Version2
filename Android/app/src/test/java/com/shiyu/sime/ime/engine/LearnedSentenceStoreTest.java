@@ -66,4 +66,16 @@ public class LearnedSentenceStoreTest {
         assertEquals("98269464", LearnedSentenceStore.originalInputCode(state));
         assertEquals("yuan'yin'shi", LearnedSentenceStore.selectedPinyin(state));
     }
+    @Test public void ranksSentenceMemoryByDecayedSharedConfidence() {
+        LearnedSentenceStore store = new LearnedSentenceStore(
+                new File(temp.getRoot(), "learned_sentences.txt"));
+        long now = 10L * LearningWeight.HALF_LIFE_MS;
+        store.mergeImported("T9", "98269464", "yuan'yin", "旧候选", 8,
+                now - 4L * LearningWeight.HALF_LIFE_MS);
+        store.mergeImported("T9", "98269464", "yuan'yin", "新候选", 2, now);
+        List<LearnedSentenceStore.Entry> found = store.find("T9", "98269464");
+        assertEquals(2, found.size());
+        assertEquals("新候选", found.get(0).text);
+    }
+
 }

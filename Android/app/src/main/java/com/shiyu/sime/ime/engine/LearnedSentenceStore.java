@@ -106,7 +106,7 @@ public final class LearnedSentenceStore {
         return removed;
     }
 
-    /** Return exact-code matches, most frequently selected first. */
+    /** Return exact-code matches, ranked by shared decayed learning confidence. */
     public synchronized List<Entry> find(String layout, String code) {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(code)) return found;
@@ -115,8 +115,9 @@ public final class LearnedSentenceStore {
             if (e.uses >= MIN_EXACT_USES
                     && layout.equals(e.layout) && normalizedCode.equals(e.code)) found.add(e);
         }
-        found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()
-                .thenComparing(Comparator.comparingLong((Entry e) -> e.updatedAt).reversed()));
+        final long now = System.currentTimeMillis();
+        found.sort((a, b) -> LearningWeight.compareDescending(
+                a.uses, a.updatedAt, b.uses, b.updatedAt, now));
         if (found.size() > MAX_MATCHES) {
             return new ArrayList<>(found.subList(0, MAX_MATCHES));
         }
@@ -125,7 +126,7 @@ public final class LearnedSentenceStore {
 
     /**
      * [PD-V12] Learned entries whose input code is a proper prefix of {@code typedCode} and which
-     * the user has confirmed at least {@code minUses} times. Longest code first, then most used.
+     * the user has confirmed at least {@code minUses} times. Longest code first, then shared confidence.
      */
     public synchronized List<Entry> findPrefixes(String layout, String typedCode,
                                                  int minUses, int limit) {
@@ -136,15 +137,19 @@ public final class LearnedSentenceStore {
             if (e.uses < minUses || e.code.length() >= typedCode.length()) continue;
             if (typedCode.startsWith(e.code)) found.add(e);
         }
-        found.sort(Comparator.comparingInt((Entry e) -> e.code.length()).reversed()
-                .thenComparing(Comparator.comparingInt((Entry e) -> e.uses).reversed()));
+        final long now = System.currentTimeMillis();
+        found.sort((a, b) -> {
+            int byLength = Integer.compare(b.code.length(), a.code.length());
+            return byLength != 0 ? byLength : LearningWeight.compareDescending(
+                    a.uses, a.updatedAt, b.uses, b.updatedAt, now);
+        });
         if (found.size() > limit) return new ArrayList<>(found.subList(0, limit));
         return found;
     }
 
     /**
      * [PD-V30] Learned entries whose input code is a proper SUFFIX of {@code typedCode} and which
-     * the user has confirmed at least {@code minUses} times. Most used first.
+     * the user has confirmed at least {@code minUses} times. Shared confidence first.
      */
     public synchronized List<Entry> findSuffixes(String layout, String typedCode,
                                                  int minUses, int limit) {
@@ -155,13 +160,18 @@ public final class LearnedSentenceStore {
             if (e.uses < minUses || e.code.length() >= typedCode.length()) continue;
             if (typedCode.endsWith(e.code)) found.add(e);
         }
-        found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()
-                .thenComparing(Comparator.comparingInt((Entry e) -> e.code.length()).reversed()));
+        final long now = System.currentTimeMillis();
+        found.sort((a, b) -> {
+            int byWeight = LearningWeight.compareDescending(
+                    a.uses, a.updatedAt, b.uses, b.updatedAt, now);
+            if (byWeight != 0) return byWeight;
+            return Integer.compare(b.code.length(), a.code.length());
+        });
         if (found.size() > limit) return new ArrayList<>(found.subList(0, limit));
         return found;
     }
 
-    /** [PD-V11] Learned entries whose reading (apostrophes ignored) is exactly {@code compact}. */
+    /** [PD-V11] Learned entries whose reading (apostrophes ignored) is exactly {@code compact}, ranked by shared confidence. */
     public synchronized List<Entry> findByPinyin(String layout, String compact) {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(compact)) return found;
@@ -170,8 +180,9 @@ public final class LearnedSentenceStore {
             if (e.uses < MIN_EXACT_USES || !layout.equals(e.layout) || e.pinyin == null) continue;
             if (wanted.equals(e.pinyin.replace("'", "").toLowerCase())) found.add(e);
         }
-        found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()
-                .thenComparing(Comparator.comparingLong((Entry e) -> e.updatedAt).reversed()));
+        final long now = System.currentTimeMillis();
+        found.sort((a, b) -> LearningWeight.compareDescending(
+                a.uses, a.updatedAt, b.uses, b.updatedAt, now));
         if (found.size() > MAX_MATCHES) return new ArrayList<>(found.subList(0, MAX_MATCHES));
         return found;
     }
