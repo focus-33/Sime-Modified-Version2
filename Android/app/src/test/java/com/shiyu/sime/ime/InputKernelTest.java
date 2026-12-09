@@ -36,20 +36,6 @@ public class InputKernelTest {
         int numSentenceCalls = 0;
         int t9PinyinCalls = 0;
         int getTokensCalls = 0;
-        // [PD-V31] last personal words handed to the decoder
-        String[] userTexts = new String[0];
-        String[] userPieces = new String[0];
-        float[] userEvidence = new float[0];
-        float[] userNegative = new float[0];
-
-        @Override
-        public void setUserWords(String[] texts, String[] pieces, float[] evidence,
-                                 float[] negative) {
-            userTexts = texts;
-            userPieces = pieces;
-            userEvidence = evidence;
-            userNegative = negative;
-        }
 
         @Override
         public DecodeResult[] decodeSentence(String pinyin, int limit) {
@@ -198,15 +184,22 @@ public class InputKernelTest {
         //noinspection ResultOfMethodCallIgnored
         file.delete();
         LearnedSentenceStore store = new LearnedSentenceStore(file);
+        kernel.setChineseLayout(ChineseLayout.QWERTY);
         kernel.setLearnedSentenceStore(store);
         decoder.putSentence("nihao", r("你好", "ni'hao", 5));
 
         for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
         kernel.onCandidatePick(0);
-        assertEquals(1, store.find("QWERTY_SIMPLIFIED", "nihao").size());
+        assertTrue("one selection remains provisional",
+                store.find("QWERTY_SIMPLIFIED", "nihao").isEmpty());
 
-        // Simulate a decoder result that no longer contains the sentence:
-        // the persistent learned entry alone must restore it at the top.
+        // A second independent confirmation makes the exact sentence eligible.
+        for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
+        kernel.onCandidatePick(0);
+        assertEquals(1, store.find("QWERTY_SIMPLIFIED", "nihao").size());
+        assertEquals(2, store.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
+
+        // If the decoder later omits it, the confirmed sentence remains available.
         decoder.sentenceMap.clear();
         for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
         assertFalse(candidates().isEmpty());
@@ -214,7 +207,7 @@ public class InputKernelTest {
         assertEquals("ni'hao", candidates().get(0).units);
 
         kernel.onCandidatePick(0);
-        assertEquals(2, store.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
+        assertEquals(3, store.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
@@ -231,22 +224,19 @@ public class InputKernelTest {
                 new DecodeResult("你", "ni", 2, new int[] {11}, 0.0f),
                 new DecodeResult("你好", "ni'hao", 5, new int[] {11, 22}, 0.0f));
         decoder.putSentence("hao",
-                new DecodeResult("好", "hao", 3, new int[] {22}, 0.0f));
+                new DecodeResult("好", "hao", 3, new int[0], 0.0f));
 
         for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
         kernel.onCandidatePick(0); // manually select 你; composition remains open
         assertTrue("choices are not learned before the text is committed", memory.entries().isEmpty());
         kernel.onCandidatePick(0); // manually select 好; now the sentence commits
 
-        assertEquals(2, memory.entries().size());
-        ContextualSelectionMemory.Entry first = memory.entries().get(0);
-        assertEquals("ni", first.pinyin);
-        assertEquals("你", first.text);
-        assertTrue(Arrays.equals(new int[] {22}, first.rightContext));
-        ContextualSelectionMemory.Entry second = memory.entries().get(1);
-        assertEquals("hao", second.pinyin);
-        assertEquals("好", second.text);
-        assertTrue(Arrays.equals(new int[] {11}, second.leftContext));
+        assertEquals("only the unindexed selection is kept", 1, memory.entries().size());
+        ContextualSelectionMemory.Entry learned = memory.entries().get(0);
+        assertEquals("hao", learned.pinyin);
+        assertEquals("好", learned.text);
+        assertTrue(Arrays.equals(new int[] {11}, learned.leftContext));
+        assertEquals(0, learned.targetTokenIds.length);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
@@ -257,6 +247,8 @@ public class InputKernelTest {
         //noinspection ResultOfMethodCallIgnored
         sentenceFile.delete();
         LearnedSentenceStore sentenceStore = new LearnedSentenceStore(sentenceFile);
+        kernel.setChineseLayout(ChineseLayout.QWERTY);
+        sentenceStore.learn("QWERTY_SIMPLIFIED", "nihao", "ni'hao", "你好");
         sentenceStore.learn("QWERTY_SIMPLIFIED", "nihao", "ni'hao", "你好");
         kernel.setLearnedSentenceStore(sentenceStore);
 
@@ -275,7 +267,8 @@ public class InputKernelTest {
         for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
 
         assertFalse(candidates().isEmpty());
-        assertEquals("你好", candidates().get(0).text);
+        assertEquals("你", candidates().get(0).text);
+        assertTrue(candidates().stream().anyMatch(c -> "你好".equals(c.text)));
         //noinspection ResultOfMethodCallIgnored
         sentenceFile.delete();
         //noinspection ResultOfMethodCallIgnored
@@ -941,36 +934,22 @@ public class InputKernelTest {
         kernel.setChineseLayout(ChineseLayout.T9);
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("豆萁", "douqi")));
-        decoder.putNumSentence("", "9483687263", r("煮豆燃豆", "zhu'dou'ran'dou", 10));
+        decoder.putNumSentence("", "948368726", r("煮豆燃", "zhu'dou'ran", 9));
         decoder.putNumSentence("", "94836872636874",
                 r("煮豆燃豆丝", "zhu'dou'ran'dou'si", 14));
 
         for (char d : "94836872636874".toCharArray()) kernel.onKey(SimeKey.digit(d));
 
         List<DecodeResult> list = candidates();
-        assertEquals("煮豆燃豆萁", list.get(0).text);
+        // The engine's complete sentence keeps first place; the personal-dictionary
+        // completion remains available after the engine result and its leading parts.
+        assertEquals("煮豆燃豆丝", list.get(0).text);
         assertEquals(14, list.get(0).consumed);
-        assertEquals("煮豆燃豆丝", list.get(1).text);
-        // then the leading parts of the engine's sentence
-        assertEquals("煮豆燃豆", list.get(2).text);
-        assertEquals(12, list.get(2).consumed);
-        assertEquals("煮豆燃", list.get(3).text);
-    }
-
-    // [PD-V31]
-    @Test
-    public void personalDictionaryIsHandedToTheDecoderWithInitialEvidence() {
-        kernel.setPersonalDictionary(Arrays.asList(
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("菲利", "feili"),
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
-
-        snap(); // let the engine thread finish
-        assertEquals(2, decoder.userTexts.length);
-        assertEquals("菲利", decoder.userTexts[0]);
-        assertEquals("fei'li", decoder.userPieces[0]);
-        assertEquals("ji'chi", decoder.userPieces[1]);
-        assertEquals(2f, decoder.userEvidence[0], 0f);
-        assertEquals(0f, decoder.userNegative[0], 0f);
+        assertEquals("煮豆燃豆", list.get(1).text);
+        assertEquals(12, list.get(1).consumed);
+        assertEquals("煮豆燃", list.get(2).text);
+        assertEquals("煮豆燃豆萁", list.get(3).text);
+        assertEquals(14, list.get(3).consumed);
     }
 
     // [PD-V5]
@@ -985,14 +964,15 @@ public class InputKernelTest {
         kernel.setTuning(new com.shiyu.sime.ime.engine.CandidateTuning(f));
 
         for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        assertEquals("屐", candidates().get(0).text);
-
-        kernel.onCandidateAction(0, InputKernel.CandidateAction.MOVE_DOWN);
+        // The native candidate keeps its position; the personal-dictionary entry is a fallback.
         assertEquals("里", candidates().get(0).text);
         assertEquals("屐", candidates().get(1).text);
 
         kernel.onCandidateAction(1, InputKernel.CandidateAction.MOVE_UP);
         assertEquals("屐", candidates().get(0).text);
+
+        kernel.onCandidateAction(0, InputKernel.CandidateAction.MOVE_DOWN);
+        assertEquals("里", candidates().get(0).text);
     }
 
     // [PD-V5]

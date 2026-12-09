@@ -33,12 +33,26 @@ public class LearnedSentenceStoreTest {
         File file = new File(temp.newFolder(), "learned_sentences.txt");
         LearnedSentenceStore store = new LearnedSentenceStore(file);
         store.learn("T9", "98269464", "yuan'ying", "原型");
+        store.learn("T9", "98269464", "yuan'ying", "原型");
+        store.learn("T9", "98269464", "yuan'yin", "原因");
         store.learn("T9", "98269464", "yuan'yin", "原因");
 
         List<LearnedSentenceStore.Entry> found = store.find("T9", "98269464");
         assertEquals(2, found.size());
         assertTrue(found.stream().anyMatch(e -> e.pinyin.equals("yuan'ying") && e.text.equals("原型")));
         assertTrue(found.stream().anyMatch(e -> e.pinyin.equals("yuan'yin") && e.text.equals("原因")));
+    }
+
+
+    @Test public void oneSelectionIsNotReturnedUntilConfirmedAgain() {
+        LearnedSentenceStore store = new LearnedSentenceStore(
+                new File(temp.getRoot(), "learned_sentences.txt"));
+        store.learn("T9", "98269464", "yuan'yin", "原因");
+        assertTrue(store.find("T9", "98269464").isEmpty());
+        assertTrue(store.findByPinyin("T9", "yuanyin").isEmpty());
+        store.learn("T9", "98269464", "yuan'yin", "原因");
+        assertEquals(1, store.find("T9", "98269464").size());
+        assertEquals(1, store.findByPinyin("T9", "yuanyin").size());
     }
 
     @Test public void restoresOriginalT9DigitsAfterSeveralSyllablePicks() {

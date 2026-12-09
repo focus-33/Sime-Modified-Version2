@@ -32,6 +32,9 @@ import java.util.Map;
 public final class LearnedSentenceStore {
     private static final int MAX_ENTRIES = 2000;
     private static final int MAX_MATCHES = 12;
+    // A single sentence selection is provisional; require a second confirmation
+    // before replaying it as an exact learned candidate.
+    private static final int MIN_EXACT_USES = 2;
 
     public static final class Entry {
         public final String layout;
@@ -109,7 +112,8 @@ public final class LearnedSentenceStore {
         if (empty(layout) || empty(code)) return found;
         String normalizedCode = code.replace("'", "").toLowerCase();
         for (Entry e : entries.values()) {
-            if (layout.equals(e.layout) && normalizedCode.equals(e.code)) found.add(e);
+            if (e.uses >= MIN_EXACT_USES
+                    && layout.equals(e.layout) && normalizedCode.equals(e.code)) found.add(e);
         }
         found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()
                 .thenComparing(Comparator.comparingLong((Entry e) -> e.updatedAt).reversed()));
@@ -163,7 +167,7 @@ public final class LearnedSentenceStore {
         if (empty(layout) || empty(compact)) return found;
         String wanted = compact.replace("'", "").toLowerCase();
         for (Entry e : entries.values()) {
-            if (!layout.equals(e.layout) || e.pinyin == null) continue;
+            if (e.uses < MIN_EXACT_USES || !layout.equals(e.layout) || e.pinyin == null) continue;
             if (wanted.equals(e.pinyin.replace("'", "").toLowerCase())) found.add(e);
         }
         found.sort(Comparator.comparingInt((Entry e) -> e.uses).reversed()

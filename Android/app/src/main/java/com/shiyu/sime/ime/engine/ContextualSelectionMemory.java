@@ -25,12 +25,17 @@ import java.util.Map;
  * <p>This is deliberately separate from {@link LearnedSentenceStore}: it does
  * not replay a previously committed sentence. It only adjusts the ranking of
  * candidates already returned by the decoder when their pronunciation and
- * selected text match a learned choice. Matching left or right context gives
- * a stronger boost; a context-free preference gives only a small global nudge.
+ * selected text match a learned choice. Only unindexed selections are stored;
+ * native word IDs are left to the decoder's own learning model. Left-context
+ * matches receive a small evidence-scaled boost, with gradual time decay.
  */
 public final class ContextualSelectionMemory {
     private static final int MAX_ENTRIES = 3000;
     private static final int MAX_CONTEXT = 2;
+    private static final int MIN_CONTEXT_USES = 2;
+    private static final float MAX_BOOST = 0.18f;
+    private static final float EVIDENCE_SMOOTHING = 5.0f;
+    private static final long EVIDENCE_HALF_LIFE_MS = 180L * 24L * 60L * 60L * 1000L;
 
     public static final class Entry {
         public final String pinyin;
@@ -84,8 +89,8 @@ public final class ContextualSelectionMemory {
 
     /**
      * Record one explicit candidate selection. Only the last two preceding
-     * and following token IDs are retained. Re-selecting a different word for
-     * the same pronunciation and surrounding context replaces the old choice.
+     * token IDs are used as context. Re-selecting a different word for the
+     * same pronunciation and left context replaces the old choice.
      */
     public synchronized void learn(String pinyin, String text, int[] precedingContext,
                                    int[] targetTokenIds, int[] followingContext) {
@@ -93,10 +98,16 @@ public final class ContextualSelectionMemory {
         if (normalized.isEmpty() || empty(text)) return;
         int[] left = tail(precedingContext, MAX_CONTEXT);
         int[] target = targetTokenIds == null ? new int[0] : targetTokenIds.clone();
-        int[] right = head(followingContext, MAX_CONTEXT);
+        // Indexed words already receive native user-model learning. Keeping them here
+        // would apply the same selection a second time through contextual ranking.
+        if (target.length > 0) return;
+        // Right context previously amplified a single selection and is deliberately
+        // no longer part of the ranking key or confidence calculation.
+        int[] right = new int[0];
         String key = key(normalized, left, right);
         Entry old = entries.get(key);
-        int uses = old != null && old.text.equals(text) ? old.uses + 1 : 1;
+        int uses = old != null && old.targetTokenIds.length == 0 && old.text.equals(text)
+                ? old.uses + 1 : 1;
         entries.put(key, new Entry(normalized, text, left, target, right,
                 uses, System.currentTimeMillis()));
         trim();
@@ -117,39 +128,32 @@ public final class ContextualSelectionMemory {
         List<DecodeResult> adjusted = new ArrayList<>(candidates.size());
         for (DecodeResult candidate : candidates) {
             if (candidate == null) continue;
+            // Defensive check: callers should pass only unindexed candidates, but
+            // never let this independent model alter a native-indexed candidate.
+            if (candidate.tokenIds != null && candidate.tokenIds.length > 0) {
+                adjusted.add(candidate);
+                continue;
+            }
             String pinyin = normalizePinyin(candidate.units);
             if (pinyin.isEmpty() || empty(candidate.text)) {
                 adjusted.add(candidate);
                 continue;
             }
             int globalUses = 0;
+            float globalEvidence = 0f;
             float contextualBoost = 0f;
+            long now = System.currentTimeMillis();
             for (Entry entry : entries.values()) {
-                boolean samePinyin = pinyin.equals(entry.pinyin);
-                boolean hasLearnedPinyinPrefix = pinyinStartsWith(pinyin, entry.pinyin);
-                if (!samePinyin && !hasLearnedPinyinPrefix) continue;
-                if (samePinyin && candidate.text.equals(entry.text)) {
-                    globalUses += entry.uses;
+                // Ignore legacy indexed records loaded from older versions. Native
+                // word IDs are learned by the decoder and must not receive a second boost.
+                if (entry.targetTokenIds.length > 0 || !pinyin.equals(entry.pinyin)
+                        || !candidate.text.equals(entry.text)) continue;
+                globalUses += entry.uses;
+                float evidence = effectiveEvidence(entry, now);
+                globalEvidence += evidence;
+                if (entry.uses >= MIN_CONTEXT_USES) {
                     contextualBoost = Math.max(contextualBoost,
-                            contextBoost(entry.leftContext, left, entry.uses));
-                }
-                // If the decoder offers a longer candidate beginning with the
-                // learned word, use its token sequence to check the learned
-                // right context. This is especially useful for sentence starts.
-                if (entry.rightContext.length > 0
-                        && candidate.text.startsWith(entry.text)
-                        && hasLearnedPinyinPrefix
-                        && startsWith(candidate.tokenIds, entry.targetTokenIds)) {
-                    int afterTarget = entry.targetTokenIds.length;
-                    int matched = prefixOverlap(entry.rightContext,
-                            candidate.tokenIds, afterTarget);
-                    if (matched > 0) {
-                        float rightBoost = matched == entry.rightContext.length
-                                ? 1.25f : 0.38f;
-                        rightBoost += Math.min(0.30f,
-                                (float) (Math.log1p(entry.uses) * 0.10));
-                        contextualBoost = Math.max(contextualBoost, rightBoost);
-                    }
+                            contextBoost(entry.leftContext, left, evidence));
                 }
             }
             if (globalUses == 0 && contextualBoost == 0f) {
@@ -159,9 +163,10 @@ public final class ContextualSelectionMemory {
             // Do not generalize a one-off contextual choice to unrelated
             // sentences. A weak cross-context preference appears only after
             // repeated confirmations of the same pronunciation/text pair.
-            float globalBoost = globalUses < 3 ? 0f : Math.min(0.30f,
-                    (float) (Math.log1p(globalUses) * 0.10));
-            float boost = Math.max(globalBoost, contextualBoost);
+            float globalBoost = globalUses < 3 ? 0f
+                    : MAX_BOOST * 0.35f * globalEvidence
+                            / (globalEvidence + EVIDENCE_SMOOTHING);
+            float boost = Math.min(MAX_BOOST, Math.max(globalBoost, contextualBoost));
             adjusted.add(new DecodeResult(candidate.text, candidate.units,
                     candidate.consumed, candidate.tokenIds, candidate.score + boost,
                     candidate.fuzzyMatchCount, candidate.fuzzyPenalty));
@@ -178,13 +183,15 @@ public final class ContextualSelectionMemory {
         if (normalized.isEmpty() || empty(text)) return;
         int[] l = tail(left, MAX_CONTEXT);
         int[] t = target == null ? new int[0] : target.clone();
-        int[] r = head(right, MAX_CONTEXT);
+        // Do not import indexed choices into the independent contextual model.
+        if (t.length > 0) return;
+        int[] r = new int[0];
         String k = key(normalized, l, r);
         Entry old = entries.get(k);
         int mergedUses = Math.max(1, uses);
         long mergedTime = updatedAt;
         if (old != null) {
-            if (old.text.equals(text)) mergedUses += old.uses;
+            if (old.targetTokenIds.length == 0 && old.text.equals(text)) mergedUses += old.uses;
             else mergedUses = Math.max(1, uses);
             mergedTime = Math.max(updatedAt, old.updatedAt);
         }
@@ -202,14 +209,24 @@ public final class ContextualSelectionMemory {
         save();
     }
 
-    private static float contextBoost(int[] learned, int[] current, int uses) {
+    private static float contextBoost(int[] learned, int[] current, float evidence) {
         int overlap = suffixOverlap(learned, current);
-        if (overlap <= 0) return 0f;
-        float base;
-        if (learned.length == 1 && overlap == 1) base = 0.90f;
-        else if (learned.length == 2 && overlap == 2) base = 1.40f;
-        else base = 0.40f;
-        return base + Math.min(0.35f, (float) (Math.log1p(uses) * 0.12));
+        if (overlap <= 0 || evidence <= 0f) return 0f;
+        float contextStrength;
+        if (learned.length == 1 && overlap == 1) contextStrength = 0.55f;
+        else if (learned.length == 2 && overlap == 2) contextStrength = 1.0f;
+        else contextStrength = 0.45f;
+        float confidence = evidence / (evidence + EVIDENCE_SMOOTHING);
+        return MAX_BOOST * contextStrength * confidence;
+    }
+
+    /** Evidence decays gradually; a stale one-off selection cannot remain influential forever. */
+    private static float effectiveEvidence(Entry entry, long now) {
+        if (entry.uses <= 0) return 0f;
+        if (entry.updatedAt <= 0L) return entry.uses;
+        long age = Math.max(0L, now - entry.updatedAt);
+        double decay = Math.exp(-0.6931471805599453d * age / EVIDENCE_HALF_LIFE_MS);
+        return (float) (entry.uses * decay);
     }
 
     private static int suffixOverlap(int[] learned, int[] current) {
@@ -228,42 +245,11 @@ public final class ContextualSelectionMemory {
         return best;
     }
 
-    private static int prefixOverlap(int[] learnedRight, int[] candidateTokens, int offset) {
-        if (candidateTokens == null || offset < 0 || offset >= candidateTokens.length) return 0;
-        int max = Math.min(learnedRight.length, candidateTokens.length - offset);
-        int matched = 0;
-        while (matched < max && learnedRight[matched] == candidateTokens[offset + matched]) {
-            matched++;
-        }
-        return matched;
-    }
-
-    private static boolean startsWith(int[] value, int[] prefix) {
-        if (value == null || prefix == null || prefix.length == 0
-                || value.length < prefix.length) return false;
-        for (int i = 0; i < prefix.length; i++) {
-            if (value[i] != prefix[i]) return false;
-        }
-        return true;
-    }
-
-    private static boolean pinyinStartsWith(String value, String prefix) {
-        return value.equals(prefix) || value.startsWith(prefix + "'");
-    }
-
     private static int[] tail(int[] values, int max) {
         if (values == null || values.length == 0) return new int[0];
         int n = Math.min(max, values.length);
         int[] result = new int[n];
         System.arraycopy(values, values.length - n, result, 0, n);
-        return result;
-    }
-
-    private static int[] head(int[] values, int max) {
-        if (values == null || values.length == 0) return new int[0];
-        int n = Math.min(max, values.length);
-        int[] result = new int[n];
-        System.arraycopy(values, 0, result, 0, n);
         return result;
     }
 
@@ -331,11 +317,26 @@ public final class ContextualSelectionMemory {
                     String text = dec(fields[2]);
                     int[] left = parseContext(fields[3]);
                     int[] target = parseIntArray(fields[4], 64);
-                    int[] right = parseIntArray(fields[5], MAX_CONTEXT);
+                    // Parse the old right-context field for format validation, then migrate
+                    // to left-context-only memory. Indexed records are now owned by the native LM.
+                    parseIntArray(fields[5], MAX_CONTEXT);
+                    if (target.length > 0) continue;
                     int uses = Math.max(1, Integer.parseInt(fields[6]));
                     long updated = Long.parseLong(fields[7]);
-                    Entry entry = new Entry(pinyin, text, left, target, right, uses, updated);
-                    entries.put(key(pinyin, left, right), entry);
+                    int[] noRightContext = new int[0];
+                    String migratedKey = key(pinyin, left, noRightContext);
+                    Entry old = entries.get(migratedKey);
+                    if (old == null) {
+                        entries.put(migratedKey, new Entry(pinyin, text, left,
+                                new int[0], noRightContext, uses, updated));
+                    } else if (old.text.equals(text)) {
+                        entries.put(migratedKey, new Entry(pinyin, text, left,
+                                new int[0], noRightContext, old.uses + uses,
+                                Math.max(old.updatedAt, updated)));
+                    } else if (updated >= old.updatedAt) {
+                        entries.put(migratedKey, new Entry(pinyin, text, left,
+                                new int[0], noRightContext, uses, updated));
+                    }
                 } catch (RuntimeException ignored) {
                     // Skip a damaged record and keep the remaining history.
                 }

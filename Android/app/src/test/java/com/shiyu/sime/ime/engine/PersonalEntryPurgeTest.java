@@ -26,6 +26,7 @@ public class PersonalEntryPurgeTest {
         LearnedSentenceStore store = new LearnedSentenceStore(new File(temp.getRoot(), "s.txt"));
         store.learn("t9", "94645426542449466", "ying'lian'ji'chi'yin", "应怜屐齿印");
         store.learn("t9", "64426", "ni'hao", "你好");
+        store.learn("t9", "64426", "ni'hao", "你好");
 
         assertEquals(1, store.removeInvolving("屐齿", "jichi"));
 
