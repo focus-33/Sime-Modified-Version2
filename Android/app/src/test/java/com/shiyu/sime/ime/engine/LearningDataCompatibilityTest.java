@@ -126,6 +126,84 @@ public class LearningDataCompatibilityTest {
         assertTrue(Files.size(file.toPath()) > 0L);
     }
 
+
+    @Test public void repeatedSentenceBackupImportDoesNotInflateUses() throws Exception {
+        File file = new File(temp.getRoot(), "sentence-idempotent.txt");
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因", 7, 100L);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因", 7, 100L);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因", 5, 90L);
+        assertEquals(7, store.entries().get(0).uses);
+        assertEquals(100L, store.entries().get(0).updatedAt);
+    }
+
+    @Test public void sentenceBackupMergeKeepsIndependentEntriesAndNewerEvidence() throws Exception {
+        File file = new File(temp.getRoot(), "sentence-cross-device.txt");
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因", 4, 100L);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因", 9, 200L);
+        store.mergeImported("T9", "9826", "yuan'yin", "原因是", 3, 150L);
+        assertEquals(2, store.entries().size());
+        for (LearnedSentenceStore.Entry e : store.entries()) {
+            if (e.text.equals("原因")) {
+                assertEquals(9, e.uses);
+                assertEquals(200L, e.updatedAt);
+            }
+        }
+    }
+
+    @Test public void repeatedContextBackupImportDoesNotInflateUses() throws Exception {
+        File file = new File(temp.getRoot(), "context-idempotent.txt");
+        ContextualSelectionMemory memory = new ContextualSelectionMemory(file);
+        memory.mergeImported("ying", "应该", new int[] {11, 22}, new int[0],
+                new int[0], 6, 100L);
+        memory.mergeImported("ying", "应该", new int[] {11, 22}, new int[0],
+                new int[0], 6, 100L);
+        memory.mergeImported("ying", "应该", new int[] {11, 22}, new int[0],
+                new int[0], 4, 90L);
+        assertEquals(1, memory.entries().size());
+        assertEquals(6, memory.entries().get(0).uses);
+    }
+
+    @Test public void conflictingContextImportsKeepStrongerChoiceRegardlessOfOrder() throws Exception {
+        File firstFile = new File(temp.getRoot(), "context-merge-a.txt");
+        ContextualSelectionMemory first = new ContextualSelectionMemory(firstFile);
+        first.mergeImported("ying", "应当", new int[] {11}, new int[0],
+                new int[0], 3, 100L);
+        first.mergeImported("ying", "应该", new int[] {11}, new int[0],
+                new int[0], 5, 90L);
+
+        File secondFile = new File(temp.getRoot(), "context-merge-b.txt");
+        ContextualSelectionMemory second = new ContextualSelectionMemory(secondFile);
+        second.mergeImported("ying", "应该", new int[] {11}, new int[0],
+                new int[0], 5, 90L);
+        second.mergeImported("ying", "应当", new int[] {11}, new int[0],
+                new int[0], 3, 100L);
+        assertEquals(first.entries().get(0).text, second.entries().get(0).text);
+        assertEquals("应该", first.entries().get(0).text);
+    }
+
+
+    @Test public void mergeChoosesOneCompleteConfidenceSnapshot() throws Exception {
+        File sentenceFile = new File(temp.getRoot(), "sentence-snapshot.txt");
+        LearnedSentenceStore sentences = new LearnedSentenceStore(sentenceFile);
+        long now = System.currentTimeMillis();
+        long stale = now - 2L * LearningWeight.HALF_LIFE_MS;
+        sentences.mergeImported("T9", "9826", "yuan'yin", "原因", 8, stale);
+        sentences.mergeImported("T9", "9826", "yuan'yin", "原因", 4, now);
+        assertEquals(4, sentences.entries().get(0).uses);
+        assertEquals(now, sentences.entries().get(0).updatedAt);
+
+        File contextFile = new File(temp.getRoot(), "context-snapshot.txt");
+        ContextualSelectionMemory contexts = new ContextualSelectionMemory(contextFile);
+        contexts.mergeImported("ying", "应该", new int[] {11}, new int[0],
+                new int[0], 8, stale);
+        contexts.mergeImported("ying", "应该", new int[] {11}, new int[0],
+                new int[0], 4, now);
+        assertEquals(4, contexts.entries().get(0).uses);
+        assertEquals(now, contexts.entries().get(0).updatedAt);
+    }
+
     private static String enc(String value) throws Exception {
         return URLEncoder.encode(value, "UTF-8");
     }

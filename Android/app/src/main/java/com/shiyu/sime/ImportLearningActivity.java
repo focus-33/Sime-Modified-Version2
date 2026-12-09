@@ -179,10 +179,9 @@ public final class ImportLearningActivity extends Activity {
             existing.add("SIME_USER_SENTENCE_V4");
             existing.add(imported.get(1));
         }
+        List<String> mergedLines = NativeLearningMerger.merge(existing, imported);
         StringBuilder merged = new StringBuilder();
-        merged.append(existing.get(0)).append('\n').append(existing.get(1)).append('\n');
-        appendBody(merged, existing);
-        appendBody(merged, imported);
+        for (String line : mergedLines) merged.append(line).append('\n');
         File temp = new File(dir, "sentences_import_merged.txt");
         try (FileOutputStream out = new FileOutputStream(temp)) {
             out.write(merged.toString().getBytes(StandardCharsets.UTF_8));
@@ -191,13 +190,6 @@ public final class ImportLearningActivity extends Activity {
         //noinspection ResultOfMethodCallIgnored
         temp.delete();
         return ok ? "原生记录已合并" : "输入法引擎未就绪，原生记录已跳过";
-    }
-
-    private static void appendBody(StringBuilder out, List<String> lines) {
-        for (int i = 2; i < lines.size(); i++) {
-            out.append(lines.get(i)).append('\n');
-        }
-        if (lines.size() <= 2 || !lines.get(lines.size() - 1).isEmpty()) out.append('\n');
     }
 
     private static List<String> readLines(File file) throws IOException {

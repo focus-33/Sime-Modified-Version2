@@ -104,10 +104,15 @@ public final class LearnedSentenceStore {
         if (normalizedCode.isEmpty() || normalizedPinyin.isEmpty()) return;
         String k = key(layout, normalizedCode, normalizedPinyin, text);
         Entry old = entries.get(k);
-        int mergedUses = Math.max(1, uses) + (old == null ? 0 : old.uses);
-        long mergedTime = Math.max(updatedAt, old == null ? 0L : old.updatedAt);
+        // Backups contain cumulative counters. Keep the stronger snapshot
+        // rather than adding counters or combining a count with another
+        // snapshot's timestamp. This makes repeated imports idempotent.
+        int importedUses = Math.max(1, uses);
+        if (old != null && LearningWeight.compareDescending(
+                importedUses, updatedAt, old.uses, old.updatedAt,
+                System.currentTimeMillis()) >= 0) return;
         entries.put(k, new Entry(layout, normalizedCode, normalizedPinyin,
-                text, mergedUses, mergedTime));
+                text, importedUses, updatedAt));
         persistImportedMutation();
     }
 

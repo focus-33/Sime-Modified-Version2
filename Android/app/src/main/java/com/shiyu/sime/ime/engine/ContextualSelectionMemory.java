@@ -212,14 +212,29 @@ public final class ContextualSelectionMemory {
         int[] r = new int[0];
         String k = key(normalized, l, r);
         Entry old = entries.get(k);
-        int mergedUses = Math.max(1, uses);
-        long mergedTime = updatedAt;
+        int importedUses = Math.max(1, uses);
         if (old != null) {
-            if (old.targetTokenIds.length == 0 && old.text.equals(text)) mergedUses += old.uses;
-            else mergedUses = Math.max(1, uses);
-            mergedTime = Math.max(updatedAt, old.updatedAt);
+            if (old.targetTokenIds.length == 0 && old.text.equals(text)) {
+                // Compare complete snapshots; never attach a newer timestamp
+                // to an older counter from a different snapshot.
+                if (LearningWeight.compareDescending(importedUses, updatedAt,
+                        old.uses, old.updatedAt, Math.max(updatedAt, old.updatedAt)) >= 0) return;
+                entries.put(k, new Entry(normalized, text, l, t, r,
+                        importedUses, updatedAt));
+                persistImportedMutation();
+                return;
+            }
+            // A context key stores one preferred text. Keep the stronger
+            // evidence; break exact ties by text so merge order is irrelevant.
+            int confidence = LearningWeight.compareDescending(
+                    importedUses, updatedAt, old.uses, old.updatedAt,
+                    Math.max(updatedAt, old.updatedAt));
+            if (confidence > 0 || (confidence == 0 && text.compareTo(old.text) >= 0)) {
+                return;
+            }
         }
-        entries.put(k, new Entry(normalized, text, l, t, r, mergedUses, mergedTime));
+        entries.put(k, new Entry(normalized, text, l, t, r,
+                importedUses, updatedAt));
         persistImportedMutation();
     }
 
