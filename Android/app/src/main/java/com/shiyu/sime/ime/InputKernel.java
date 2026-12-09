@@ -450,36 +450,7 @@ public class InputKernel {
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> {
-            personalDictionary = copy;
-            pushUserWordsToEngine(copy);
-            clearDecodeCache();
-        });
-    }
-
-    /** Initial evidence of a personal-dictionary word (the user added it on purpose). */
-    private static final float PERSONAL_WORD_INITIAL_EVIDENCE = 2f;
-
-    /** [PD-V31] Give the decoder the personal words so it can use them anywhere in a sentence. */
-    private void pushUserWordsToEngine(List<QuickPhraseStore.Entry> entries) {
-        int n = 0;
-        for (QuickPhraseStore.Entry e : entries) {
-            if (!e.text.isEmpty() && !e.pinyin.isEmpty()) n++;
-        }
-        String[] texts = new String[n];
-        String[] pieces = new String[n];
-        float[] evidence = new float[n];
-        float[] negative = new float[n];
-        int i = 0;
-        for (QuickPhraseStore.Entry e : entries) {
-            if (e.text.isEmpty() || e.pinyin.isEmpty()) continue;
-            texts[i] = e.text;
-            pieces[i] = segmentPersonalPinyin(e.pinyin);
-            evidence[i] = PERSONAL_WORD_INITIAL_EVIDENCE;
-            negative[i] = 0f;
-            i++;
-        }
-        decoder.setUserWords(texts, pieces, evidence, negative);
+        engineRunner.post(() -> { personalDictionary = copy; clearDecodeCache(); });
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
@@ -1422,6 +1393,8 @@ public class InputKernel {
         // preceding token context before adding this selection, so the same
         // preference can be recognized when a later sentence reaches it.
         if (!privateField && contextualSelectionMemory != null) {
+            // Keep every selected segment so later native token IDs can serve as right
+            // context, but only unindexed selections are written to this independent memory.
             pendingContextChoices.add(new PendingContextChoice(
                     c.units, c.text, currentLearningContext(), c.tokenIds));
         }
@@ -1650,7 +1623,10 @@ public class InputKernel {
         List<DecodeResult> manualCandidates = new ArrayList<>();
         List<DecodeResult> personalCandidates = new ArrayList<>();
         List<DecodeResult> decoded = new ArrayList<>(raw.length);
+        // Keep user-memory de-duplication separate from native results. Memory candidates
+        // must not reserve a key before the decoder has had a chance to return its candidate.
         java.util.HashSet<String> seenKeys = new java.util.HashSet<>();
+        java.util.HashSet<String> memoryKeys = new java.util.HashSet<>();
 
         String typedLetters = state.buffer.substring(
                 Math.min(sel, state.lettersEnd), state.lettersEnd).replace("'", "");
@@ -1661,7 +1637,8 @@ public class InputKernel {
                 : typedLetters + typedDigits;
         int consumedInput = state.buffer.length() - sel;
 
-        // Previously confirmed complete sentences retain the highest user-memory priority.
+        // Previously confirmed sentences are collected as fallback candidates. They are
+        // appended after native decoder results below, never allowed to reserve native keys.
         if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
             String layoutId = learnedLayoutId();
             for (LearnedSentenceStore.Entry entry :
@@ -1669,7 +1646,7 @@ public class InputKernel {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
-                if (seenKeys.add(key)) learnedCandidates.add(learned);
+                if (memoryKeys.add(key)) learnedCandidates.add(learned);
             }
             // [PD-V12] Words/phrases the user has confirmed at least twice are offered again at
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
@@ -1693,14 +1670,13 @@ public class InputKernel {
                 int consumed = consumedForLetters(entry.code.length());
                 if (consumed <= 0 || consumed >= consumedInput) continue;
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumed);
-                if (seenKeys.add(candidateKey(learned))) learnedPrefixCandidates.add(learned); // [PD-V15]
+                if (memoryKeys.add(candidateKey(learned))) learnedPrefixCandidates.add(learned); // [PD-V15]
             }
         }
 
-        // Inject personal-dictionary phrases before native LM results so a duplicate
-        // decoder candidate cannot mask the user's own entry or its priority. Only an entry
-        // whose reading equals the whole undecided input is added here; entries after a tapped
-        // syllable come from tappedSyllableCandidates() below.
+        // Collect exact personal-dictionary matches separately. Native decoder candidates
+        // retain their own score, token IDs and position when the same text is also in the
+        // personal dictionary. Entries after a tapped syllable are handled below.
         if (!typedCode.isEmpty()) {
             for (QuickPhraseStore.Entry entry : personalDictionary) {
                 String entryCode = chineseLayout == ChineseLayout.T9
@@ -1709,7 +1685,7 @@ public class InputKernel {
                 DecodeResult custom = new DecodeResult(entry.text,
                         segmentPersonalPinyin(entry.pinyin), consumedInput);
                 if (tuning != null && tuning.isBlocked(custom.text)) continue;
-                if (seenKeys.add(candidateKey(custom))) personalCandidates.add(custom);
+                if (memoryKeys.add(candidateKey(custom))) personalCandidates.add(custom);
             }
         }
 
@@ -1717,24 +1693,14 @@ public class InputKernel {
         // input (e.g. "ji" -> 屐, "jichi" -> 屐齿 inside a long sentence). Without
         // these the entries were visible only for whole-input matches.
         if (!typedCode.isEmpty()) {
-            addPersonalPrefixCandidates(start, typedDigits, sel, personalCandidates, seenKeys);
+            addPersonalPrefixCandidates(start, typedDigits, sel, personalCandidates, memoryKeys);
         }
-        // [PD-V30] A word the user added or trained that sits at the END of the input, e.g.
-        // 豆萁 after 煮豆燃豆. Put first: the user's own word outranks the engine's guess.
+        // [PD-V30] Collect a word anchored at the END of the input. It remains a user-memory
+        // fallback and does not outrank the engine's decoded candidates.
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !typedDigits.isEmpty()) {
             List<DecodeResult> anchored = new ArrayList<>();
-            addEndAnchoredWordCandidates(typedDigits, consumedInput, anchored, seenKeys);
+            addEndAnchoredWordCandidates(typedDigits, consumedInput, anchored, memoryKeys);
             personalCandidates.addAll(0, anchored);
-        }
-
-        // A personal-dictionary phrase that also matches a manually confirmed
-        // syllable belongs to the manual-confirmation tier, not the generic dictionary tier.
-        for (int i = personalCandidates.size() - 1; i >= 0; i--) {
-            DecodeResult personal = personalCandidates.get(i);
-            if (matchesManualPinyinPicks(personal.units)) {
-                manualCandidates.add(0, personal);
-                personalCandidates.remove(i);
-            }
         }
 
         // Preserve native results and split manually confirmed syllables from ordinary LM results.
@@ -1754,51 +1720,95 @@ public class InputKernel {
             else decoded.add(candidate);
         }
 
-        // Contextual selection and explicit tuning affect ordinary decoder candidates only.
-        if (!privateField && contextualSelectionMemory != null) {
-            decoded = new ArrayList<>(contextualSelectionMemory.apply(
-                    decoded, currentLearningContext()));
+        // A personal-dictionary phrase that also matches a manually confirmed syllable may
+        // enter the manual-confirmation tier only when the native decoder did not return the
+        // same text/consumed span. This avoids replacing a native candidate with an unindexed
+        // dictionary duplicate.
+        for (int i = personalCandidates.size() - 1; i >= 0; i--) {
+            DecodeResult personal = personalCandidates.get(i);
+            if (matchesManualPinyinPicks(personal.units)) {
+                if (!seenKeys.contains(candidateKey(personal))) {
+                    manualCandidates.add(0, personal);
+                }
+                personalCandidates.remove(i);
+            }
+        }
+
+        // Contextual selection memory is reserved for candidates without a native word ID.
+        // Existing memory records learned before this rule therefore cannot keep boosting
+        // ordinary native words. Re-rank only the unindexed slots, preserving the engine's
+        // relative order and positions for indexed candidates.
+        if (!privateField && contextualSelectionMemory != null && !decoded.isEmpty()) {
+            List<DecodeResult> unindexed = new ArrayList<>();
+            for (DecodeResult r : decoded) {
+                if (r.tokenIds == null || r.tokenIds.length == 0) unindexed.add(r);
+            }
+            if (!unindexed.isEmpty()) {
+                List<DecodeResult> ranked = contextualSelectionMemory.apply(
+                        unindexed, currentLearningContext());
+                int next = 0;
+                List<DecodeResult> merged = new ArrayList<>(decoded.size());
+                for (DecodeResult r : decoded) {
+                    if (r.tokenIds == null || r.tokenIds.length == 0) {
+                        if (next < ranked.size()) merged.add(ranked.get(next++));
+                    } else {
+                        merged.add(r);
+                    }
+                }
+                while (next < ranked.size()) merged.add(ranked.get(next++));
+                decoded = merged;
+            }
         }
         if (tuning != null) decoded = new ArrayList<>(tuning.apply(decoded));
 
         List<DecodeResult> out = new ArrayList<>(learnedCandidates.size()
                 + manualCandidates.size() + personalCandidates.size() + decoded.size());
-        out.addAll(learnedCandidates);
         if (lmFirst != null && hasPendingManualPicks() && manualCandidates.contains(lmFirst)) {
-            // The language model's own first candidate stays first; every other
-            // candidate that fixes the syllable the user tapped (personal-dictionary
-            // words included) comes next, ahead of the remaining model candidates.
+            // Preserve the language model's first result when it satisfies an explicit
+            // syllable pick; other manually confirmed candidates follow it.
             out.add(lmFirst);
             for (DecodeResult r : manualCandidates) if (r != lmFirst) out.add(r);
         } else {
             out.addAll(manualCandidates);
         }
-        out.addAll(personalCandidates);
         out.addAll(decoded);
-        // [PD-V15] Earlier-learned words that only cover the start of the input (e.g. a trained
-        // "和" while typing a whole sentence) must not push the engine's whole-input sentence
-        // down: they go right behind it, or first when there is no whole-input sentence.
-        // [PD-V30] Right behind the engine's best whole-input sentence: its own leading parts
-        // ("煮豆燃豆", "煮豆燃") as candidates, then remembered words. If that sentence has a
-        // wrong tail, the user takes the long correct start in one tap and fixes only the rest.
+
+        // Place leading parts and learned-prefix fallbacks immediately after the best
+        // whole-input native result. If the engine has no whole-input result, keep these
+        // fallbacks after its ordinary candidates rather than promoting them to the top.
         {
             int pos = -1;
-            for (int i = learnedCandidates.size(); i < out.size(); i++) {
-                if (decoded.contains(out.get(i)) && out.get(i).consumed >= consumedInput) {
+            DecodeResult anchor = null;
+            for (int i = 0; i < out.size(); i++) {
+                DecodeResult candidate = out.get(i);
+                if ((decoded.contains(candidate) || manualCandidates.contains(candidate))
+                        && candidate.consumed >= consumedInput) {
                     pos = i + 1;
+                    anchor = candidate;
                     break;
                 }
             }
             List<DecodeResult> after = new ArrayList<>(sentenceLeadingParts(
-                    pos > 0 ? out.get(pos - 1) : null, consumedInput, seenKeys));
-            after.addAll(learnedPrefixCandidates);
-            if (!after.isEmpty()) {
-                if (pos < 0) {
-                    pos = learnedCandidates.size();
-                    if (pos < out.size() && out.get(pos).consumed >= consumedInput) pos++;
+                    anchor, consumedInput, seenKeys));
+            for (DecodeResult learned : learnedPrefixCandidates) {
+                if (!seenKeys.contains(candidateKey(learned))) {
+                    after.add(learned);
+                    seenKeys.add(candidateKey(learned));
                 }
+            }
+            if (!after.isEmpty()) {
+                if (pos < 0) pos = out.size();
                 out.addAll(Math.min(pos, out.size()), after);
             }
+        }
+
+        // Exact learned sentences and personal-dictionary matches are fallback candidates.
+        // Keep the native decoder's candidate and ranking whenever the text overlaps.
+        for (DecodeResult learned : learnedCandidates) {
+            if (seenKeys.add(candidateKey(learned))) out.add(learned);
+        }
+        for (DecodeResult personal : personalCandidates) {
+            if (seenKeys.add(candidateKey(personal))) out.add(personal);
         }
         // [PD-V10] The first undecided syllable was tapped in the left panel: it is as
         // certain as full-keyboard input. Offer every character of that syllable (plus
@@ -2268,6 +2278,7 @@ public class InputKernel {
             pendingLearningActions.add(() -> {
                 for (int i = 0; i < choices.size(); i++) {
                     PendingContextChoice choice = choices.get(i);
+                    if (choice.tokenIds != null && choice.tokenIds.length > 0) continue;
                     store.learn(choice.pinyin, choice.text, choice.context,
                             choice.tokenIds, following[i]);
                 }
@@ -2320,9 +2331,18 @@ public class InputKernel {
         return result;
     }
 
+    /** True when the current composition contains a selected segment without a native word ID. */
+    private boolean hasUnindexedSelection() {
+        for (int[] ids : selectionTokenIds) {
+            if (ids == null || ids.length == 0) return true;
+        }
+        return false;
+    }
+
     /** Queue the exact input code and chosen pinyin for the successful commit callback. */
     private void learnCompletedSentence(String text) {
-        if (privateField || learnedSentenceStore == null || state.selections.isEmpty()) return;
+        if (privateField || learnedSentenceStore == null || state.selections.isEmpty()
+                || !hasUnindexedSelection()) return;
         String code = LearnedSentenceStore.originalInputCode(state);
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
