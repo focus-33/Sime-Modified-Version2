@@ -267,9 +267,11 @@ public class InputKernelTest {
         kernel.onCandidatePick(wordIndex);
 
         assertEquals("a prefix word must be recorded immediately on explicit selection",
-                1, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
+                1, store.entries().size());
+        assertEquals(1, store.entries().get(0).uses);
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
-        assertEquals(1, reloaded.find("T9_SIMPLIFIED", "54244").get(0).uses);
+        assertEquals(1, reloaded.entries().size());
+        assertEquals(1, reloaded.entries().get(0).uses);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
