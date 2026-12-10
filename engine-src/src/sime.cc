@@ -30,6 +30,9 @@ constexpr std::size_t kGruT9Candidates = 12;
 constexpr float_t kGruPinyinScale = 0.60;
 constexpr float_t kGruT9Scale = 0.72;
 
+// Enabled only around the two targeted T9 performance probes.
+thread_local bool g_trace_t9_process = false;
+
 // ---- Strict readings for expansion (completion) edges ----
 // An expansion edge may only finish the syllable that is still being typed
 // at the very end of the input. A word's real pieces (e.g. "ming'xian")
@@ -997,7 +1000,10 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
-    Process(net, /*contextual_t9_pruning=*/true);    const auto processed = trace_target ? trace_now()
+    g_trace_t9_process = trace_target;
+    Process(net, /*contextual_t9_pruning=*/true);
+    g_trace_t9_process = false;
+    const auto processed = trace_target ? trace_now()
                                         : std::chrono::steady_clock::time_point{};
 
     // See DecodeSentence: Layer 1 dedups with a local set so beam members
@@ -1560,10 +1566,29 @@ State Sime::InitialState(const std::vector<TokenID>& context) const {
 
 void Sime::Process(std::vector<Node>& net,
                    bool contextual_t9_pruning) const {
+    const bool trace = g_trace_t9_process && contextual_t9_pruning;
+    using TraceClock = std::chrono::steady_clock;
+    const auto trace_ms = [](TraceClock::time_point a, TraceClock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    double score_move_ms = 0.0;
+    double candidate_build_ms = 0.0;
+    double sort_ms = 0.0;
+    double state_insert_ms = 0.0;
+    std::size_t processed_states = 0;
+    std::size_t visited_edges = 0;
+    std::size_t score_move_calls = 0;
+    std::size_t user_edges = 0;
+    std::size_t span_sort_calls = 0;
+    std::size_t candidate_states = 0;
+    std::size_t inserted_states = 0;
+    std::size_t span_groups = 0;
+
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
             const auto& value = *it;
+            if (trace) ++processed_states;
 
             if (!contextual_t9_pruning) {
                 // Preserve the existing full-pinyin and simple T9 path.
@@ -1599,8 +1624,12 @@ void Sime::Process(std::vector<Node>& net,
             // per span. This avoids context-free PruneNode decisions that can
             // discard a low-unigram but highly suitable continuation.
             std::vector<std::vector<State>> by_span(net.size() - col);
+            if (trace) span_groups += by_span.size();
+            const auto build_begin = trace ? TraceClock::now() : TraceClock::time_point{};
             for (const auto& word : column.es) {
-                if (word.user >= 0) {  // [PD-V31] never competes for the per-span NodeSize slots
+                if (trace) ++visited_edges;
+                if (word.user >= 0) {
+                    if (trace) ++user_edges;  // [PD-V31] never competes for the per-span NodeSize slots
                     State next(value.score + word.penalty, word.end, value.pos, &value,
                                NotToken, word.pieces, word.user);
                     net[word.end].states.Insert(next);
@@ -1608,7 +1637,12 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 Scorer::Pos cur_pos = value.pos;
                 Scorer::Pos next_pos{};
+                const auto score_begin = trace ? TraceClock::now() : TraceClock::time_point{};
                 float_t step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
+                if (trace) {
+                    score_move_ms += trace_ms(score_begin, TraceClock::now());
+                    ++score_move_calls;
+                }
                 scorer_.Back(next_pos);
                 cur_pos = next_pos;
 
@@ -1621,23 +1655,52 @@ void Sime::Process(std::vector<Node>& net,
                     value.score + step + word.penalty + user_adjust;
                 by_span[word.end - col].emplace_back(
                     next_cost, word.end, cur_pos, &value, word.id, word.pieces);
+                if (trace) ++candidate_states;
             }
+            if (trace) candidate_build_ms += trace_ms(build_begin, TraceClock::now());
 
             for (auto& candidates : by_span) {
                 if (candidates.empty()) continue;
                 if (candidates.size() > NodeSize) {
+                    const auto sort_begin = trace ? TraceClock::now() : TraceClock::time_point{};
                     std::partial_sort(
                         candidates.begin(),
                         candidates.begin() + static_cast<std::ptrdiff_t>(NodeSize),
                         candidates.end());
                     candidates.resize(NodeSize);
+                    if (trace) {
+                        sort_ms += trace_ms(sort_begin, TraceClock::now());
+                        ++span_sort_calls;
+                    }
                 }
-                for (const auto& candidate : candidates) {
-                    net[candidate.now].states.Insert(candidate);
+                if (trace) {
+                    const auto insert_begin = TraceClock::now();
+                    for (const auto& candidate : candidates) {
+                        net[candidate.now].states.Insert(candidate);
+                        ++inserted_states;
+                    }
+                    state_insert_ms += trace_ms(insert_begin, TraceClock::now());
+                } else {
+                    for (const auto& candidate : candidates) {
+                        net[candidate.now].states.Insert(candidate);
+                    }
                 }
             }
         }
     }
+
+#if defined(__ANDROID__)
+    if (trace) {
+        __android_log_print(
+            ANDROID_LOG_INFO, "SimeProcessPerf",
+            "states=%zu edges=%zu scoreCalls=%zu scoreMoveMs=%.3f "
+            "candidateBuildMs=%.3f sortCalls=%zu sortMs=%.3f "
+            "inserted=%zu insertMs=%.3f userEdges=%zu spanGroups=%zu",
+            processed_states, visited_edges, score_move_calls, score_move_ms,
+            candidate_build_ms, span_sort_calls, sort_ms,
+            inserted_states, state_insert_ms, user_edges, span_groups);
+    }
+#endif
 }
 
 std::vector<Sime::Link> Sime::Backtrace(
