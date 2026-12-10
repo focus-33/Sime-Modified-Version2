@@ -345,7 +345,9 @@ public final class ContextualSelectionMemory {
     }
 
     private void load() {
-        if (file == null || !file.isFile()) return;
+        if (file == null) return;
+        LearningFileIO.recover(file);
+        if (!file.isFile()) return;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
@@ -392,44 +394,19 @@ public final class ContextualSelectionMemory {
             LearningDiagnostics.record("java_context_save_missing_file");
             return;
         }
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            LearningDiagnostics.record("java_context_save_mkdir_failed");
-            return;
+        StringBuilder data = new StringBuilder();
+        for (Entry entry : entries.values()) {
+            data.append("C\t").append(enc(entry.pinyin)).append("\t").append(enc(entry.text))
+                    .append("\t").append(contextString(entry.leftContext))
+                    .append("\t").append(contextString(entry.targetTokenIds))
+                    .append("\t").append(contextString(entry.rightContext))
+                    .append("\t").append(entry.uses).append("\t").append(entry.updatedAt)
+                    .append('\n');
         }
-        File temp = new File(file.getPath() + ".tmp");
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                new FileOutputStream(temp), StandardCharsets.UTF_8))) {
-            for (Entry entry : entries.values()) {
-                writer.write("C\t" + enc(entry.pinyin) + "\t" + enc(entry.text)
-                        + "\t" + contextString(entry.leftContext)
-                        + "\t" + contextString(entry.targetTokenIds)
-                        + "\t" + contextString(entry.rightContext)
-                        + "\t" + entry.uses + "\t" + entry.updatedAt);
-                writer.newLine();
-            }
-        } catch (IOException error) {
-            LearningDiagnostics.error("java_context_save_write_failed", error);
-            return;
-        }
-        if (temp.renameTo(file)) {
+        if (LearningFileIO.writeAtomically(file, data.toString())) {
             LearningDiagnostics.record("java_context_save_success");
-            return;
-        }
-        if (file.exists() && file.delete() && temp.renameTo(file)) {
-            LearningDiagnostics.record("java_context_save_success");
-            return;
-        }
-        try (FileInputStream in = new FileInputStream(temp);
-             FileOutputStream out = new FileOutputStream(file)) {
-            byte[] buffer = new byte[4096];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-            LearningDiagnostics.record("java_context_save_success");
-        } catch (IOException error) {
-            LearningDiagnostics.error("java_context_save_replace_failed", error);
+        } else {
+            LearningDiagnostics.record("java_context_save_replace_failed");
         }
     }
 
