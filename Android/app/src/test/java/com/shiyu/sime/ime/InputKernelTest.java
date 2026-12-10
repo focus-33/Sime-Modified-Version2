@@ -773,6 +773,37 @@ public class InputKernelTest {
     // ---------- T9 ----------
 
     @Test
+    public void longPhrase54674263363454TriggersRepeatedSpeculativeNativeDecodes()
+            throws Exception {
+        File file = File.createTempFile("sime-long-t9-latency", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learn("T9_SIMPLIFIED", "54674263363454",
+                "jin'qian'de'mei'li", "金钱的魅力");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        String code = "54674263363454";
+        // The first syllable "jin" is a legal reading of the 546 prefix.
+        // Keep it available at every longer prefix to exercise the fallback probe.
+        for (int length = 4; length <= code.length(); length++) {
+            decoder.putT9PinyinSyllables(code.substring(0, length), "jin");
+        }
+        for (char digit : code.toCharArray()) {
+            kernel.onKey(SimeKey.digit(digit));
+        }
+
+        assertEquals(code, state().buffer);
+        assertEquals("金钱的魅力", candidates().get(0).text);
+        assertEquals("one primary decode per digit plus one speculative decode "
+                        + "for each prefix longer than the first syllable",
+                25, decoder.numSentenceCalls);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void t9DigitsInvokeDecodeNumSentence() {
         kernel.setChineseLayout(ChineseLayout.T9);
         decoder.putNumSentence("", "6426", r("你好", "ni'hao", 4));
