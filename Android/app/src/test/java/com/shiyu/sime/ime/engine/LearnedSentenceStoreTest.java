@@ -55,6 +55,20 @@ public class LearnedSentenceStoreTest {
                 .anyMatch(e -> "原因".equals(e.text)));
     }
 
+    @Test public void findsOnlyLearnedCodesContainedInLongerInput() {
+        LearnedSentenceStore store = new LearnedSentenceStore(
+                new File(temp.getRoot(), "contained_codes.txt"));
+        store.learn("T9", "244", "chi", "齿");
+        store.learn("T9", "5424464", "ji'chi'ni", "屐齿你");
+        store.learn("QWERTY", "244", "chi", "齿");
+
+        List<LearnedSentenceStore.Entry> found =
+                store.findContainedCodes("T9", "5424464");
+
+        assertEquals(1, found.size());
+        assertEquals("齿", found.get(0).text);
+    }
+
     @Test public void restoresOriginalT9DigitsAfterSeveralSyllablePicks() {
         InputState state = new InputState();
         state.buffer = "98269464";
