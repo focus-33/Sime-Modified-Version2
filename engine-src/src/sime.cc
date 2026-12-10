@@ -1575,6 +1575,7 @@ void Sime::Process(std::vector<Node>& net,
     double candidate_build_ms = 0.0;
     double sort_ms = 0.0;
     double state_insert_ms = 0.0;
+    double user_insert_ms = 0.0;
     std::size_t processed_states = 0;
     std::size_t visited_edges = 0;
     std::size_t score_move_calls = 0;
@@ -1629,10 +1630,18 @@ void Sime::Process(std::vector<Node>& net,
             for (const auto& word : column.es) {
                 if (trace) ++visited_edges;
                 if (word.user >= 0) {
-                    if (trace) ++user_edges;  // [PD-V31] never competes for the per-span NodeSize slots
-                    State next(value.score + word.penalty, word.end, value.pos, &value,
-                               NotToken, word.pieces, word.user);
-                    net[word.end].states.Insert(next);
+                    if (trace) {
+                        ++user_edges;  // [PD-V31] never competes for the per-span NodeSize slots
+                        const auto insert_begin = TraceClock::now();
+                        State next(value.score + word.penalty, word.end, value.pos, &value,
+                                   NotToken, word.pieces, word.user);
+                        net[word.end].states.Insert(next);
+                        user_insert_ms += trace_ms(insert_begin, TraceClock::now());
+                    } else {
+                        State next(value.score + word.penalty, word.end, value.pos, &value,
+                                   NotToken, word.pieces, word.user);
+                        net[word.end].states.Insert(next);
+                    }
                     continue;
                 }
                 Scorer::Pos cur_pos = value.pos;
@@ -1694,11 +1703,12 @@ void Sime::Process(std::vector<Node>& net,
         __android_log_print(
             ANDROID_LOG_INFO, "SimeProcessPerf",
             "states=%zu edges=%zu scoreCalls=%zu scoreMoveMs=%.3f "
-            "candidateBuildMs=%.3f sortCalls=%zu sortMs=%.3f "
-            "inserted=%zu insertMs=%.3f userEdges=%zu spanGroups=%zu",
+            "candidateBuildMs=%.3f candidates=%zu sortCalls=%zu sortMs=%.3f "
+            "inserted=%zu insertMs=%.3f userEdges=%zu userInsertMs=%.3f "
+            "spanGroups=%zu",
             processed_states, visited_edges, score_move_calls, score_move_ms,
-            candidate_build_ms, span_sort_calls, sort_ms,
-            inserted_states, state_insert_ms, user_edges, span_groups);
+            candidate_build_ms, candidate_states, span_sort_calls, sort_ms,
+            inserted_states, state_insert_ms, user_edges, user_insert_ms, span_groups);
     }
 #endif
 }
