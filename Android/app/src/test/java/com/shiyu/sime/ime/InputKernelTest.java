@@ -36,6 +36,14 @@ public class InputKernelTest {
         int numSentenceCalls = 0;
         int t9PinyinCalls = 0;
         int getTokensCalls = 0;
+        final List<int[]> learnedContexts = new ArrayList<>();
+        final List<int[]> learnedTokens = new ArrayList<>();
+
+        @Override
+        public void learnUserSentence(int[] context, int[] tokens) {
+            learnedContexts.add(context == null ? new int[0] : context.clone());
+            learnedTokens.add(tokens == null ? new int[0] : tokens.clone());
+        }
 
         @Override
         public DecodeResult[] decodeSentence(String pinyin, int limit) {
@@ -85,7 +93,7 @@ public class InputKernelTest {
         public int contextSize() { return 2; }
     }
 
-    private static final class RecordingListener implements InputKernel.Listener {
+    private static class RecordingListener implements InputKernel.Listener {
         final List<String> committed = new ArrayList<>();
         int deleted = 0;
         int enters = 0;
@@ -94,6 +102,14 @@ public class InputKernelTest {
         @Override public void onDeleteBefore(int count)      { deleted += count; }
         @Override public void onSendEnter()                  { enters += 1; }
         @Override public void onSetComposingText(String p)   { /* unused */ }
+    }
+
+    private static final class CommitOnlyListener extends RecordingListener {
+        @Override
+        public void onCommitText(String text, Runnable confirmLearning) {
+            // Deliberately do not invoke the legacy confirmation callback.
+            committed.add(text);
+        }
     }
 
     private static final class RecordingObserver implements InputKernel.StateObserver {
@@ -208,6 +224,30 @@ public class InputKernelTest {
 
         kernel.onCandidatePick(0);
         assertEquals(3, store.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
+        LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
+        assertEquals("learned data must survive a fresh store instance", 3,
+                reloaded.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
+    public void learningDoesNotDependOnHostCommitConfirmationCallback() throws Exception {
+        File file = File.createTempFile("sime-callback", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        kernel.setChineseLayout(ChineseLayout.QWERTY);
+        kernel.setLearnedSentenceStore(store);
+        kernel.attach(new CommitOnlyListener(), observer);
+        decoder.putSentence("nihao", r("你好", "ni'hao", 5));
+
+        for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
+        kernel.onCandidatePick(0);
+
+        assertEquals(1, store.entries().size());
+        assertEquals(1, store.entries().get(0).uses);
+        assertEquals(1, new LearnedSentenceStore(file).entries().size());
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
@@ -239,6 +279,25 @@ public class InputKernelTest {
         assertEquals(0, learned.targetTokenIds.length);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
+    }
+
+    @Test
+    public void nativeLearningUsesEarlierSelectedTokensAsContext() {
+        kernel.setChineseLayout(ChineseLayout.QWERTY);
+        decoder.putSentence("nihao",
+                new DecodeResult("你", "ni", 2, new int[] {11}, 0.0f));
+        decoder.putSentence("hao",
+                new DecodeResult("好", "hao", 3, new int[] {22}, 0.0f));
+
+        for (char c : "nihao".toCharArray()) kernel.onKey(SimeKey.letter(c));
+        kernel.onCandidatePick(0);
+        kernel.onCandidatePick(0);
+
+        assertEquals(2, decoder.learnedContexts.size());
+        assertTrue(Arrays.equals(new int[0], decoder.learnedContexts.get(0)));
+        assertTrue(Arrays.equals(new int[] {11}, decoder.learnedContexts.get(1)));
+        assertTrue(Arrays.equals(new int[] {11}, decoder.learnedTokens.get(0)));
+        assertTrue(Arrays.equals(new int[] {22}, decoder.learnedTokens.get(1)));
     }
 
     @Test

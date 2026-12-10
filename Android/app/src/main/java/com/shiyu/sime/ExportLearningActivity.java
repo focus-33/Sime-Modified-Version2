@@ -9,6 +9,7 @@ import android.widget.Toast;
 
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
+import com.shiyu.sime.ime.engine.LearningDiagnostics;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -65,6 +66,8 @@ public final class ExportLearningActivity extends Activity {
 
     private void writeExport(OutputStream out) throws IOException {
         File dir = new File(getFilesDir(), "sime");
+        LearningDiagnostics.initialize(new File(dir, "learning_diagnostics.properties"));
+        SimeService.prepareLearningExport();
         LearnedSentenceStore sentences = new LearnedSentenceStore(
                 new File(dir, "learned_sentences.txt"));
         ContextualSelectionMemory contexts = new ContextualSelectionMemory(
@@ -76,6 +79,7 @@ public final class ExportLearningActivity extends Activity {
             w.write("# 字段中的反斜杠转义：\\\\ 表示反斜杠，\\t 表示制表符，\\n 表示换行。\n\n");
 
             w.write("[整句记忆]\n");
+            w.write("# 当前记录数：" + sentences.entries().size() + "\n");
             w.write("# 键盘布局\\t原始输入码\\t已选拼音\\t整句\\t使用次数\\t更新时间(毫秒)\n");
             for (LearnedSentenceStore.Entry e : sentences.entries()) {
                 w.write(escape(e.layout) + "\t" + escape(e.code) + "\t"
@@ -84,6 +88,7 @@ public final class ExportLearningActivity extends Activity {
             }
 
             w.write("\n[上下文选词记忆]\n");
+            w.write("# 当前记录数：" + contexts.entries().size() + "\n");
             w.write("# 拼音\\t所选词语\\t左上下文TokenID\\t目标词TokenID\\t右上下文TokenID\\t使用次数\\t更新时间(毫秒)\n");
             for (ContextualSelectionMemory.Entry e : contexts.entries()) {
                 w.write(escape(e.pinyin) + "\t" + escape(e.text) + "\t"
@@ -98,6 +103,7 @@ public final class ExportLearningActivity extends Activity {
             w.write("\n[原生语言模型学习记录]\n");
             w.write("# 以下内容来自 sentences.txt，保留原格式；token ID 与当前词库绑定，不建议手工改动。\n");
             File nativeFile = new File(dir, "sentences.txt");
+            int nativeLines = 0;
             if (nativeFile.isFile()) {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(
                         new FileInputStream(nativeFile), StandardCharsets.UTF_8))) {
@@ -105,11 +111,17 @@ public final class ExportLearningActivity extends Activity {
                     while ((line = r.readLine()) != null) {
                         w.write(line);
                         w.write('\n');
+                        if (!line.trim().isEmpty() && !line.startsWith("SIME_")
+                                && !line.startsWith("VOCAB ")) nativeLines++;
                     }
                 }
             } else {
                 w.write("# 当前尚无已保存的原生语言模型学习记录。\n");
             }
+            w.write("# 非空原生记录行数（不含文件头和词库签名）：" + nativeLines + "\n");
+            w.write("\n[学习链路诊断]\n");
+            w.write("# 仅包含计数和错误类型，不记录用户输入的文字。\n");
+            w.write(LearningDiagnostics.snapshot());
             w.flush();
         }
     }

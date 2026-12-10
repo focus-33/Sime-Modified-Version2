@@ -109,6 +109,7 @@ public final class ContextualSelectionMemory {
                 ? old.uses + 1 : 1;
         entries.put(key, new Entry(normalized, text, left, target, right,
                 uses, System.currentTimeMillis()));
+        LearningDiagnostics.record("java_context_learned");
         trim();
         save();
     }
@@ -386,9 +387,15 @@ public final class ContextualSelectionMemory {
     }
 
     private void save() {
-        if (file == null) return;
+        if (file == null) {
+            LearningDiagnostics.record("java_context_save_missing_file");
+            return;
+        }
         File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) return;
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            LearningDiagnostics.record("java_context_save_mkdir_failed");
+            return;
+        }
         File temp = new File(file.getPath() + ".tmp");
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
                 new FileOutputStream(temp), StandardCharsets.UTF_8))) {
@@ -400,11 +407,18 @@ public final class ContextualSelectionMemory {
                         + "\t" + entry.uses + "\t" + entry.updatedAt);
                 writer.newLine();
             }
-        } catch (IOException ignored) {
+        } catch (IOException error) {
+            LearningDiagnostics.error("java_context_save_write_failed", error);
             return;
         }
-        if (temp.renameTo(file)) return;
-        if (file.exists() && file.delete() && temp.renameTo(file)) return;
+        if (temp.renameTo(file)) {
+            LearningDiagnostics.record("java_context_save_success");
+            return;
+        }
+        if (file.exists() && file.delete() && temp.renameTo(file)) {
+            LearningDiagnostics.record("java_context_save_success");
+            return;
+        }
         try (FileInputStream in = new FileInputStream(temp);
              FileOutputStream out = new FileOutputStream(file)) {
             byte[] buffer = new byte[4096];
@@ -412,8 +426,9 @@ public final class ContextualSelectionMemory {
             while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
             //noinspection ResultOfMethodCallIgnored
             temp.delete();
-        } catch (IOException ignored) {
-            // Keep the in-memory model usable if storage is temporarily unavailable.
+            LearningDiagnostics.record("java_context_save_success");
+        } catch (IOException error) {
+            LearningDiagnostics.error("java_context_save_replace_failed", error);
         }
     }
 

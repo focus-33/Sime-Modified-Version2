@@ -3,6 +3,8 @@ package com.shiyu.sime;
 import android.content.Context;
 import android.util.Log;
 
+import com.shiyu.sime.ime.engine.LearningDiagnostics;
+
 import com.shiyu.sime.ime.engine.DecodeResult;
 
 import java.io.File;
@@ -74,8 +76,6 @@ public class SimeEngine {
     private static native String nativeVocabSignature();
     private static native void nativeSetUserSentenceEnabled(boolean enabled);
     private static native void nativeLearnUserSentence(int[] context, int[] tokens);
-    private static native void nativeSetUserWords(String[] texts, String[] pieces,
-                                                  float[] evidence, float[] negative);
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
@@ -192,7 +192,9 @@ public class SimeEngine {
      * Mark the engine as no longer ready. The native library is
      * process-wide and is not unloaded.
      */
-    public void stop() {
+    public synchronized void stop() {
+        // Persist accepted native learns before making the wrapper unavailable.
+        flushUserSentence();
         ready = false;
     }
 
@@ -250,19 +252,16 @@ public class SimeEngine {
      * accumulated learns have happened. Cheap when engine isn't ready —
      * just a no-op.
      */
-    /**
-     * [PD-V31] Hand the personal words (text, reading with syllable separators, positive and
-     * negative evidence) to the engine so they take part in decoding as lattice edges.
-     */
-    public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
-        if (!ready) return;
-        nativeSetUserWords(texts, pieces, evidence, negative);
-    }
-
-    public void learnUserSentence(int[] context, int[] tokens) {
-        if (!ready || tokens == null || tokens.length == 0) return;
+    public synchronized void learnUserSentence(int[] context, int[] tokens) {
+        if (tokens == null || tokens.length == 0) return;
+        if (!ready) {
+            LearningDiagnostics.record("native_learning_dropped_engine_not_ready");
+            return;
+        }
         nativeLearnUserSentence(context != null ? context : new int[0], tokens);
-        if (++pendingUserSentenceSaves >= USER_SENTENCE_FLUSH_THRESHOLD) {
+        pendingUserSentenceSaves++;
+        LearningDiagnostics.record("native_learning_accepted");
+        if (pendingUserSentenceSaves >= USER_SENTENCE_FLUSH_THRESHOLD) {
             flushUserSentence();
         }
     }
@@ -273,13 +272,17 @@ public class SimeEngine {
      * (onFinishInput, detach, onTrimMemory) and as the threshold safety
      * net inside {@link #learnUserSentence}.
      */
-    public void flushUserSentence() {
+    public synchronized void flushUserSentence() {
         if (!ready || pendingUserSentenceSaves == 0
                 || userSentencePath == null) return;
-        if (!nativeSaveUserSentence(userSentencePath)) {
+        if (nativeSaveUserSentence(userSentencePath)) {
+            LearningDiagnostics.record("native_learning_save_success");
+            pendingUserSentenceSaves = 0;
+        } else {
+            // Keep the dirty count so a later lifecycle/export flush can retry.
+            LearningDiagnostics.record("native_learning_save_failed");
             Log.w(TAG, "save user sentence failed: " + userSentencePath);
         }
-        pendingUserSentenceSaves = 0;
     }
 
     public String userSentenceVocabSignature() {

@@ -23,6 +23,7 @@ import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.SimeEngineDecoder;
 import com.shiyu.sime.ime.engine.TunedDecoder;
 import com.shiyu.sime.ime.prefs.SimePrefs;
+import com.shiyu.sime.ime.engine.LearningDiagnostics;
 
 import java.io.File;
 import java.text.BreakIterator;
@@ -66,6 +67,7 @@ public class SimeService extends InputMethodService
         File rankDir = new File(getApplicationContext().getFilesDir(), "sime");
         //noinspection ResultOfMethodCallIgnored
         rankDir.mkdirs();
+        LearningDiagnostics.initialize(new File(rankDir, "learning_diagnostics.properties"));
         CandidateTuning tuning = new CandidateTuning(new File(rankDir, "candidate_rank.txt"));
         CandidateTuning.setShared(tuning);
         kernel = new InputKernel(new TunedDecoder(
@@ -282,28 +284,36 @@ public class SimeService extends InputMethodService
         return service.engine.userSentenceVocabSignature();
     }
 
+    /** Flush native in-memory learning before the export activity reads disk files. */
+    public static void prepareLearningExport() {
+        SimeService service = instance;
+        if (service == null || service.engine == null) {
+            LearningDiagnostics.record("export_without_live_ime_service");
+            return;
+        }
+        service.engine.flushUserSentence();
+        LearningDiagnostics.record("export_requested_native_flush");
+    }
+
     // ===== InputKernel.Listener =====
 
     @Override
     public void onCommitText(String text) {
-        onCommitText(text, null);
-    }
-
-    @Override
-    public void onCommitText(String text, Runnable confirmLearning) {
         if (composeSink != null) {
             composeSink.onCommit(text);
-            // Text in Sime's own phrase editor is not host-document text.
+            LearningDiagnostics.record("compose_commit_success");
             return;
         }
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        boolean committed = ic.commitText(text, 1);
-        // A successful explicit candidate commit is the learning signal. Do not
-        // depend on ExtractedText: many host editors do not expose a reliable snapshot.
-        if (committed && confirmLearning != null && text != null && !text.isEmpty()) {
-            confirmLearning.run();
+        if (ic == null) {
+            LearningDiagnostics.record("host_commit_missing_input_connection");
+            return;
         }
+        boolean committed = ic.commitText(text, 1);
+        if (committed) LearningDiagnostics.record("host_commit_success");
+        else LearningDiagnostics.record("host_commit_rejected");
+        // Learning is recorded by InputKernel from the explicit candidate selection;
+        // the host commit result is tracked separately for diagnostics.
     }
 
     @Override

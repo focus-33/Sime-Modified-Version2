@@ -3,6 +3,7 @@ package com.shiyu.sime.ime;
 import com.shiyu.sime.ime.engine.DecodeResult;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
+import com.shiyu.sime.ime.engine.LearningDiagnostics;
 import com.shiyu.sime.ime.data.QuickPhraseStore;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.PinyinUtil;
@@ -48,7 +49,7 @@ public class InputKernel {
         /** Commit finalized text to the input connection. */
         void onCommitText(String text);
 
-        /** Commit text and run its learning transaction after a successful host commit. */
+        /** Legacy commit hook for clients that need post-commit work. */
         default void onCommitText(String text, Runnable confirmLearning) {
             onCommitText(text);
             if (confirmLearning != null) confirmLearning.run();
@@ -761,7 +762,7 @@ public class InputKernel {
         }
     }
     private final List<PendingContextChoice> pendingContextChoices = new ArrayList<>();
-    /** Learning writes are attached to the next successful explicit text commit. */
+    /** Learning writes collected during the current explicit candidate selection. */
     private final List<Runnable> pendingLearningActions = new ArrayList<>();
 
     // ===== Coalescing of rapid typing =====
@@ -941,13 +942,26 @@ public class InputKernel {
         decoder.onUserCommit(text);
         final List<Runnable> actions = new ArrayList<>(pendingLearningActions);
         pendingLearningActions.clear();
-        Runnable confirmLearning = actions.isEmpty() ? null : () -> engineRunner.post(() -> {
-            for (Runnable action : actions) action.run();
+        // Candidate selection itself is the explicit learning signal. Persist it on
+        // the engine thread before dispatching the host commit, rather than making
+        // learning depend on an InputConnection callback that may be absent/rejected
+        // when the IME window or host editor is changing lifecycle state.
+        if (!actions.isEmpty()) {
+            LearningDiagnostics.record("learning_transaction_started");
+            for (Runnable action : actions) {
+                try {
+                    action.run();
+                } catch (RuntimeException e) {
+                    LearningDiagnostics.error("learning_action_failed", e);
+                }
+            }
             decoder.flushUserSentence();
+            LearningDiagnostics.record("learning_transaction_completed");
             clearDecodeCache();
-        });
+        }
         mainRunner.post(() -> {
-            if (listener != null) listener.onCommitText(text, confirmLearning);
+            Listener current = listener;
+            if (current != null) current.onCommitText(text);
         });
     }
     private void fireDeleteBefore(int count) {
@@ -1384,6 +1398,7 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
             dismissPunctuationPicker(/*publish=*/true);
@@ -1404,10 +1419,14 @@ public class InputKernel {
             String out = state.committedText();
             learnCompletedSentence(out);
             flushPendingContextChoices();
-            // Queue each selection in turn so the engine's per-call context
-            // matches what the user actually saw at pick time.
+            // Replay selections in order. Each subsequent native learn must see
+            // the token IDs selected immediately before it, not the same stale
+            // pre-composition context for every segment.
+            int[] nativeContext = state.contextIdsArray();
             for (int[] selTokens : selectionTokenIds) {
-                queueNativeLearning(state.contextIdsArray(), selTokens);
+                queueNativeLearning(nativeContext, selTokens);
+                nativeContext = appendContextTail(nativeContext, selTokens,
+                        state.maxContextIds);
                 state.pushContext(selTokens);
             }
             fireCommitText(out);
@@ -2256,13 +2275,37 @@ public class InputKernel {
         return layoutId + (traditionalEnabled ? "_TRAD" : "_SIMPLIFIED");
     }
 
-    /** Queue native language-model learning in the same transaction as the visible text. */
+    /** Keep the newest context tokens after replaying one selected segment. */
+    private static int[] appendContextTail(int[] context, int[] tokens, int maxSize) {
+        if (maxSize <= 0) return new int[0];
+        int contextLength = context == null ? 0 : context.length;
+        int tokenLength = tokens == null ? 0 : tokens.length;
+        int keep = Math.min(maxSize, contextLength + tokenLength);
+        int[] result = new int[keep];
+        int skip = contextLength + tokenLength - keep;
+        int out = 0;
+        for (int i = 0; i < contextLength && out < keep; i++) {
+            if (skip > 0) { skip--; continue; }
+            result[out++] = context[i];
+        }
+        for (int i = 0; i < tokenLength && out < keep; i++) {
+            if (skip > 0) { skip--; continue; }
+            result[out++] = tokens[i];
+        }
+        return result;
+    }
+
+    /** Queue native language-model learning for the explicit candidate selection. */
 
     private void queueNativeLearning(int[] context, int[] tokens) {
         if (privateField || context == null || tokens == null || tokens.length == 0) return;
         final int[] contextCopy = context.clone();
         final int[] tokenCopy = tokens.clone();
-        pendingLearningActions.add(() -> decoder.learnUserSentence(contextCopy, tokenCopy));
+        LearningDiagnostics.record("native_learning_queued");
+        pendingLearningActions.add(() -> {
+            decoder.learnUserSentence(contextCopy, tokenCopy);
+            LearningDiagnostics.record("native_learning_invoked");
+        });
     }
 
     /** Queue selected-word learning for the successful composition commit. */
@@ -2278,7 +2321,10 @@ public class InputKernel {
             pendingLearningActions.add(() -> {
                 for (int i = 0; i < choices.size(); i++) {
                     PendingContextChoice choice = choices.get(i);
-                    if (choice.tokenIds != null && choice.tokenIds.length > 0) continue;
+                    if (choice.tokenIds != null && choice.tokenIds.length > 0) {
+                        LearningDiagnostics.record("java_context_skipped_native_indexed");
+                        continue;
+                    }
                     store.learn(choice.pinyin, choice.text, choice.context,
                             choice.tokenIds, following[i]);
                 }
@@ -2341,8 +2387,11 @@ public class InputKernel {
 
     /** Queue the exact input code and chosen pinyin for the successful commit callback. */
     private void learnCompletedSentence(String text) {
-        if (privateField || learnedSentenceStore == null || state.selections.isEmpty()
-                || !hasUnindexedSelection()) return;
+        if (privateField || learnedSentenceStore == null || state.selections.isEmpty()) return;
+        if (!hasUnindexedSelection()) {
+            LearningDiagnostics.record("java_sentence_skipped_all_native_indexed");
+            return;
+        }
         String code = LearnedSentenceStore.originalInputCode(state);
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
@@ -2351,6 +2400,7 @@ public class InputKernel {
         final String learnedCode = code;
         final String learnedPinyin = pinyin;
         final String learnedText = text;
+        LearningDiagnostics.record("sentence_learning_queued");
         pendingLearningActions.add(() -> store.learn(
                 layoutId, learnedCode, learnedPinyin, learnedText));
     }
