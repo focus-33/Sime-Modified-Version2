@@ -1961,12 +1961,22 @@ public class InputKernel {
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
-        if (!privateField && personalCombinationMemory != null && !out.isEmpty()) {
+        if (!privateField && personalCombinationMemory != null && !out.isEmpty()
+                && !typedCode.isEmpty()) {
             List<DecodeResult> corrected = new ArrayList<>(out.size());
             for (DecodeResult candidate : out) {
-                if (personalCombinationMemory.isRejected(
-                        combinationCode(candidate.units), candidate.units, candidate.text)) continue;
-                corrected.add(candidate);
+                boolean rejected = false;
+                for (QuickPhraseStore.Entry entry : personalDictionary) {
+                    String entryPinyin = segmentPersonalPinyin(entry.pinyin);
+                    if (personalCombinationMemory.isRejected(
+                            typedCode, entryPinyin, entry.text)
+                            && com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                                    candidate.text, candidate.units, entry.text, entryPinyin)) {
+                        rejected = true;
+                        break;
+                    }
+                }
+                if (!rejected) corrected.add(candidate);
             }
             out = corrected;
         }
@@ -2643,6 +2653,8 @@ public class InputKernel {
                 || selected.text.codePointCount(0, selected.text.length()) < 2) return;
         String selectedPinyin = normalizeCombinationPinyin(selected.units);
         if (selectedPinyin.isEmpty() || countSyllables(selectedPinyin) < 2) return;
+        String inputCode = currentUndecidedInputCode();
+        if (inputCode.isEmpty()) return;
         boolean changed = false;
         for (DecodeResult alternative : candidates) {
             if (alternative == null || !alternative.containsPersonalWord
@@ -2653,15 +2665,32 @@ public class InputKernel {
             String alternativePinyin = normalizeCombinationPinyin(alternative.units);
             if (!(alternativePinyin.equals(selectedPinyin)
                     || alternativePinyin.startsWith(selectedPinyin + "'"))) continue;
-            if (alternative.text.startsWith(selected.text)) continue;
-            personalCombinationMemory.reject(combinationCode(alternative.units),
-                    alternative.units, alternative.text);
-            changed = true;
+            for (QuickPhraseStore.Entry entry : personalDictionary) {
+                String entryPinyin = segmentPersonalPinyin(entry.pinyin);
+                if (selected.text.contains(entry.text)
+                        || !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                                alternative.text, alternative.units, entry.text, entryPinyin)) {
+                    continue;
+                }
+                personalCombinationMemory.reject(inputCode, entryPinyin, entry.text);
+                changed = true;
+            }
         }
         if (changed) {
             LearningDiagnostics.record("personal_word_combination_rejected");
             clearDecodeCache();
         }
+    }
+
+    /** Code for the still-undecided input, excluding segments already selected. */
+    private String currentUndecidedInputCode() {
+        int selected = state.selectedLength();
+        String typedLetters = state.buffer.substring(
+                Math.min(selected, state.lettersEnd), state.lettersEnd).replace("'", "");
+        String typedDigits = state.buffer.substring(
+                Math.max(selected, state.lettersEnd)).replace("'", "");
+        return chineseLayout == ChineseLayout.T9
+                ? encodeT9(typedLetters) + typedDigits : typedLetters + typedDigits;
     }
 
     private static String normalizeCombinationPinyin(String units) {
@@ -2670,11 +2699,6 @@ public class InputKernel {
         while (value.startsWith("'")) value = value.substring(1);
         while (value.endsWith("'")) value = value.substring(0, value.length() - 1);
         return value;
-    }
-
-    private String combinationCode(String units) {
-        String compact = normalizeCombinationPinyin(units).replace("'", "");
-        return chineseLayout == ChineseLayout.T9 ? encodeT9(compact) : compact;
     }
 
     /**
