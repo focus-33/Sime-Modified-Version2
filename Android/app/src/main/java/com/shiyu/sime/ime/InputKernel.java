@@ -2699,7 +2699,7 @@ public class InputKernel {
             if (entry == null || entry.text == null || entry.text.isEmpty()
                     || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
             String pinyin = segmentPersonalPinyin(entry.pinyin);
-            String key = entry.pinyin + "\\u0001" + entry.text;
+            String key = entry.pinyin + "\u0001" + entry.text;
             if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
                     selected.text, selected.units, entry.text, pinyin)) {
                 positive.add(key);
@@ -2722,7 +2722,7 @@ public class InputKernel {
                 if (entry == null || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
                 String pinyin = segmentPersonalPinyin(entry.pinyin);
-                String key = entry.pinyin + "\\u0001" + entry.text;
+                String key = entry.pinyin + "\u0001" + entry.text;
                 if (positive.contains(key)) continue;
                 if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
                         alternative.text, alternative.units, entry.text, pinyin)
@@ -2735,7 +2735,7 @@ public class InputKernel {
         boolean changed = false;
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry == null || entry.text == null || entry.pinyin == null) continue;
-            String key = entry.pinyin + "\\u0001" + entry.text;
+            String key = entry.pinyin + "\u0001" + entry.text;
             if (positive.contains(key)) {
                 personalWordEvidenceStore.recordPositive(entry.text,
                         segmentPersonalPinyin(entry.pinyin));
