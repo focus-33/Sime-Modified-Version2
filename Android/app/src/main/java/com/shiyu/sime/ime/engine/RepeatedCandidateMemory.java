@@ -143,12 +143,12 @@ public final class RepeatedCandidateMemory {
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
                 new FileOutputStream(temp), StandardCharsets.UTF_8))) {
             for (Entry e : entries.values()) {
-                writer.write("C\\t" + enc(e.code) + "\\t" + enc(e.text) + "\\t"
-                        + e.selections + "\\t" + e.updatedAt);
+                writer.write("C" + (char) 9 + enc(e.code) + (char) 9 + enc(e.text) + (char) 9
+                        + e.selections + (char) 9 + e.updatedAt);
                 writer.newLine();
             }
             for (Map.Entry<String, String> e : forcedFirst.entrySet()) {
-                writer.write("F\\t" + enc(e.getKey()) + "\\t" + enc(e.getValue()));
+                writer.write("F" + (char) 9 + enc(e.getKey()) + (char) 9 + enc(e.getValue()));
                 writer.newLine();
             }
         } catch (Exception ignored) {
