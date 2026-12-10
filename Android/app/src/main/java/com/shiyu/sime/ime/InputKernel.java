@@ -2157,6 +2157,10 @@ public class InputKernel {
             if (r != null && r.text != null) seen.add(r.text + "\u0001" + r.consumed);
         }
         for (String syllable : alternatives) {
+            // A newer key is already queued. Any speculative result for this
+            // intermediate buffer will be discarded by the next decode, so stop
+            // probing immediately and let the queued key produce the visible list.
+            if (pendingKeys.get() > 0) break;
             if (syllable == null || syllable.isEmpty()) continue;
             String prefixCode = encodeT9(syllable);
             if (prefixCode.isEmpty() || !digits.startsWith(prefixCode)
