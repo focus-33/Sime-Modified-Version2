@@ -197,7 +197,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
             }
             @Override public void onCandidatePick(int idx) {
                 recordQuickEmojiUse(idx); // [PD-V24]
-                kernel.onCandidatePick(idx);
+                kernel.onCandidatePick(idx, candidatesBar.getVisibleCandidateIndices());
             }
             @Override public void onEnglishLiteralCommit() { kernel.onEnglishLiteralCommit(); }
             @Override public void onSettingsClick() { kernel.switchMode(KeyboardMode.SETTINGS); }
@@ -361,7 +361,7 @@ public class InputView extends LinearLayout implements InputKernel.StateObserver
                     // the top, regardless of the page viewed in the old list.
                     expandedView.resetMainScrollOnNextRender();
                     recordQuickEmojiUse(idx); // [PD-V24]
-                    kernel.onCandidatePick(idx);
+                    kernel.onCandidatePick(idx, new int[] { idx });
                     // [PD-V14] Close the panel 250 ms after the pick so the choice is seen.
                     cancelExpandedClose();
                     expandedCloseScheduled = true;

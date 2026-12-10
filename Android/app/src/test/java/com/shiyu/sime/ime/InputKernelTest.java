@@ -1198,7 +1198,7 @@ public class InputKernelTest {
         assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
         assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
 
-        kernel.onCandidatePick(1); // choose 疾驰 while 屐齿 was visible
+        kernel.onCandidatePick(1, new int[] {0, 1}); // both alternatives were fully visible
         assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
         assertEquals(0.25f, decoder.userWordNegative[0], 0.0f);
 

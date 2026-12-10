@@ -802,12 +802,19 @@ public class InputKernel {
 
     /** Unified candidate pick — routes by mode on the engine thread. */
     public void onCandidatePick(int index) {
+        onCandidatePick(index, new int[0]);
+    }
+
+    /** Candidate indices fully visible in the strip at the instant of the tap. */
+    public void onCandidatePick(int index, int[] visibleCandidateIndices) {
+        final int[] visible = visibleCandidateIndices == null
+                ? new int[0] : visibleCandidateIndices.clone();
         engineRunner.post(() -> {
             flushStaleDecode();
             if (mode == KeyboardMode.ENGLISH) {
                 onEnglishCompletionPickInternal(index);
             } else {
-                onHanziCandidatePickInternal(index);
+                onHanziCandidatePickInternal(index, visible);
             }
         });
     }
@@ -1499,7 +1506,7 @@ public class InputKernel {
         publish();
     }
 
-    private void onHanziCandidatePickInternal(int index) {
+    private void onHanziCandidatePickInternal(int index, int[] visibleCandidateIndices) {
         if (index < 0 || index >= candidates.size()) return;
         if (state.predicting) {
             onPredictionPickInternal(index);
@@ -1507,7 +1514,7 @@ public class InputKernel {
         }
         DecodeResult c = candidates.get(index);
         learnRejectedPersonalCombinations(c);
-        learnPersonalWordEvidence(c);
+        learnPersonalWordEvidence(c, visibleCandidateIndices);
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -2690,7 +2697,7 @@ public class InputKernel {
      * same reading and consumed span receives weak negative evidence; a
      * selected candidate containing the entry receives positive evidence.
      */
-    private void learnPersonalWordEvidence(DecodeResult selected) {
+    private void learnPersonalWordEvidence(DecodeResult selected, int[] visibleCandidateIndices) {
         if (privateField || personalWordEvidenceStore == null || selected == null
                 || personalDictionary.isEmpty()) return;
         java.util.Set<String> positive = new java.util.HashSet<>();
@@ -2708,7 +2715,9 @@ public class InputKernel {
         String selectedReading = selected.units == null ? ""
                 : selected.units.toLowerCase(java.util.Locale.ROOT)
                         .replace("'", "").replace(" ", "");
-        for (DecodeResult alternative : candidates) {
+        for (int visibleIndex : visibleCandidateIndices) {
+            if (visibleIndex < 0 || visibleIndex >= candidates.size()) continue;
+            DecodeResult alternative = candidates.get(visibleIndex);
             if (alternative == null || alternative == selected
                     || !alternative.containsPersonalWord
                     || alternative.consumed != selected.consumed
