@@ -290,9 +290,15 @@ public class InputKernelTest {
         // Remove the decoder result entirely. The third identical T9 input must
         // recover the word from Java learning memory alone.
         decoder.numSentenceMap.clear();
+        // The native decoder still knows the single-character reading 屐, but no longer
+        // contains the learned two-character word. This reproduces the real failure mode:
+        // tappedSyllableCandidates() used to replace and discard Java-learned continuations.
+        decoder.putNumSentence("ji", "", r("屐", "ji", 2));
         kernel.onKey(SimeKey.clear());
         for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
         kernel.onPinyinAltPick(0);
+        assertTrue("after tapping only ji, the learned ji'chi continuation must remain visible",
+                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
         kernel.onPinyinAltPick(0);
         assertTrue("third identical input must recall the learned word without dictionary support",
                 candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
