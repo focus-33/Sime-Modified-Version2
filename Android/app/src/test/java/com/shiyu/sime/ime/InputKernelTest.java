@@ -9,6 +9,7 @@ import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.PersonalCombinationMemory;
+import com.shiyu.sime.ime.engine.RepeatedCandidateMemory;
 import com.shiyu.sime.ime.keyboard.SimeKey;
 
 import org.junit.Before;
@@ -254,8 +255,11 @@ public class InputKernelTest {
         //noinspection ResultOfMethodCallIgnored
         file.delete();
         LearnedSentenceStore store = new LearnedSentenceStore(file);
+        File preferenceFile = new File(file.getParentFile(), "repeated_candidate_memory.txt");
+        RepeatedCandidateMemory preferences = new RepeatedCandidateMemory(preferenceFile);
         kernel.setChineseLayout(ChineseLayout.T9);
         kernel.setLearnedSentenceStore(store);
+        kernel.setRepeatedCandidateMemory(preferences);
 
         // 5424464 = ji'chi + ni. 屐齿 is selected as the first word, not the
         // entire composition; this used to bypass the exact sentence store.
@@ -297,6 +301,8 @@ public class InputKernelTest {
         assertTrue(remainderIndex >= 0);
         kernel.onCandidatePick(remainderIndex);
 
+        assertEquals("a phrase assembled from ji + chi must become first for full code 54244",
+                "屐齿", preferences.lastSelected("54244"));
         assertTrue("the committed prefix word must now be recorded",
                 store.find("T9_SIMPLIFIED", "54244").stream()
                         .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
