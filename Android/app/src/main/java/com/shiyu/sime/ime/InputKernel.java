@@ -1809,6 +1809,18 @@ public class InputKernel {
             }
         }
 
+        // Replace a learned word inside a complete native sentence when its reading
+        // occupies an exact contiguous syllable span. A bare interior word cannot be
+        // returned as a candidate for the whole buffer: selecting it would consume the
+        // preceding input and commit text at the wrong position. Instead, retain the
+        // decoder's surrounding text and replace only the learned span.
+        List<DecodeResult> learnedInteriorCandidates = new ArrayList<>();
+        if (chineseLayout == ChineseLayout.T9 && !privateField
+                && learnedSentenceStore != null && raw != null && !typedCode.isEmpty()) {
+            addLearnedInteriorWordCandidates(raw, typedCode, consumedInput,
+                    learnedInteriorCandidates, memoryKeys);
+        }
+
         // Contextual selection memory is reserved for candidates without a native word ID.
         // Existing memory records learned before this rule therefore cannot keep boosting
         // ordinary native words. Re-rank only the unindexed slots, preserving the engine's
@@ -1847,6 +1859,7 @@ public class InputKernel {
             out.addAll(manualCandidates);
         }
         out.addAll(decoded);
+        out.addAll(learnedInteriorCandidates);
 
         // Place leading parts and learned-prefix fallbacks immediately after the best
         // whole-input native result. If the engine has no whole-input result, keep these
@@ -2036,6 +2049,79 @@ public class InputKernel {
             if (tail.isEmpty() && com.shiyu.sime.ime.engine.PinyinSyllables.isSyllablePrefix(head)) return true;
         }
         return false;
+    }
+
+    /**
+     * Build complete-sentence candidates by substituting a learned T9 word at an
+     * interior syllable boundary of a native full-input result. This deliberately
+     * requires a one-syllable/one-Hanzi alignment for the native result and the
+     * learned entry; otherwise a text offset cannot be proven safe.
+     */
+    private void addLearnedInteriorWordCandidates(DecodeResult[] raw, String typedCode,
+            int consumedInput, List<DecodeResult> output, java.util.Set<String> seenKeys) {
+        if (raw == null || raw.length == 0 || typedCode == null || typedCode.isEmpty()
+                || learnedSentenceStore == null) return;
+        List<LearnedSentenceStore.Entry> entries = learnedSentenceStore.entries();
+        if (entries.isEmpty()) return;
+        int added = 0;
+        for (DecodeResult base : raw) {
+            if (base == null || base.text == null || base.units == null
+                    || base.consumed <= 0) continue;
+            if (base.consumed < consumedInput) continue;
+            String[] baseSyllables = splitConfirmedPinyin(base.units.toLowerCase(
+                    java.util.Locale.ROOT));
+            int[] baseChars = base.text.codePoints().toArray();
+            if (baseSyllables.length < 3 || baseSyllables.length != baseChars.length) continue;
+            String[] baseCodes = new String[baseSyllables.length];
+            StringBuilder fullCode = new StringBuilder();
+            boolean valid = true;
+            for (int i = 0; i < baseSyllables.length; i++) {
+                baseCodes[i] = encodeT9(baseSyllables[i]);
+                if (baseCodes[i].isEmpty()) { valid = false; break; }
+                fullCode.append(baseCodes[i]);
+            }
+            if (!valid || !typedCode.startsWith(fullCode.toString())
+                    || fullCode.length() != typedCode.length()) continue;
+
+            for (LearnedSentenceStore.Entry entry : entries) {
+                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 2
+                        || entry.text == null || entry.text.isEmpty()
+                        || entry.pinyin == null || entry.code == null) continue;
+                if (tuning != null && tuning.isBlocked(entry.text)) continue;
+                String[] learnedSyllables = splitConfirmedPinyin(
+                        entry.pinyin.toLowerCase(java.util.Locale.ROOT));
+                int[] learnedChars = entry.text.codePoints().toArray();
+                if (learnedSyllables.length < 2
+                        || learnedSyllables.length != learnedChars.length
+                        || !entry.code.equals(encodeT9(entry.pinyin))) continue;
+
+                for (int start = 1; start + learnedSyllables.length < baseSyllables.length; start++) {
+                    boolean matches = true;
+                    StringBuilder spanCode = new StringBuilder();
+                    for (int j = 0; j < learnedSyllables.length; j++) {
+                        if (!baseSyllables[start + j].equals(learnedSyllables[j])) {
+                            matches = false;
+                            break;
+                        }
+                        spanCode.append(baseCodes[start + j]);
+                    }
+                    if (!matches || !entry.code.equals(spanCode.toString())) continue;
+
+                    StringBuilder composedText = new StringBuilder();
+                    for (int j = 0; j < start; j++) composedText.appendCodePoint(baseChars[j]);
+                    composedText.append(entry.text);
+                    for (int j = start + learnedChars.length; j < baseChars.length; j++) {
+                        composedText.appendCodePoint(baseChars[j]);
+                    }
+                    DecodeResult composed = new DecodeResult(composedText.toString(),
+                            base.units, consumedInput);
+                    if (seenKeys.add(candidateKey(composed))) {
+                        output.add(composed);
+                        if (++added >= 12) return;
+                    }
+                }
+            }
+        }
     }
 
     /**
