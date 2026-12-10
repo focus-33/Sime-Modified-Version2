@@ -1308,6 +1308,7 @@ public class InputKernel {
 
     private void commitFirstCandidateInline() {
         DecodeResult c = candidates.get(0);
+        learnSelectedCandidate(c);
         state.select(tradTextOf(c), c.units, c.consumed);
         if (state.fullySelected()) {
             String out = state.committedText();
@@ -1445,6 +1446,7 @@ public class InputKernel {
             pendingContextChoices.add(new PendingContextChoice(
                     c.units, c.text, currentLearningContext(), c.tokenIds));
         }
+        learnSelectedCandidate(c);
         state.select(tradTextOf(c), c.units, c.consumed);
         selectionTokenIds.add(c.tokenIds);
         if (state.fullySelected()) {
@@ -2409,23 +2411,52 @@ public class InputKernel {
         return result;
     }
 
-    /** Queue the exact input code and chosen pinyin for the successful commit callback.
-     * This exact-match memory complements native LM learning: even native-indexed words
-     * must be recoverable after repeated explicit selections, regardless of their LM rank.
+    /**
+     * Record every explicitly selected word, including a prefix selection in a longer
+     * composition. Native LM learning only adjusts indexed-token probabilities; it cannot
+     * make an absent word appear in the candidate list. The exact Java memory therefore
+     * owns recall for every user-selected word, regardless of native token IDs.
+     */
+    private void learnSelectedCandidate(DecodeResult candidate) {
+        if (privateField || learnedSentenceStore == null || candidate == null
+                || candidate.text == null || candidate.text.isEmpty()
+                || candidate.units == null || candidate.units.isEmpty()) return;
+
+        String pinyin = candidate.units.toLowerCase(java.util.Locale.ROOT);
+        String compact = pinyin.replace("'", "");
+        String code;
+        if (chineseLayout == ChineseLayout.T9) {
+            String originalCode = LearnedSentenceStore.originalInputCode(state);
+            int offset = 0;
+            for (InputState.Selection selection : state.selections) {
+                offset += encodeT9(selection.pinyin == null ? "" : selection.pinyin).length();
+            }
+            int codeLength = encodeT9(compact).length();
+            code = offset + codeLength <= originalCode.length()
+                    ? originalCode.substring(offset, offset + codeLength)
+                    : encodeT9(compact);
+            if (code.length() != codeLength) code = encodeT9(compact);
+        } else {
+            code = compact;
+        }
+        if (code.isEmpty()) return;
+
+        learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, tradTextOf(candidate));
+        LearningDiagnostics.record("selected_word_learning_saved");
+    }
+
+    /**
+     * Store the complete multi-selection composition as an additional phrase.
+     * A single-candidate composition is already stored by learnSelectedCandidate(),
+     * so it must not be counted twice for one explicit selection.
      */
     private void learnCompletedSentence(String text) {
-        if (privateField || learnedSentenceStore == null || state.selections.isEmpty()) return;
+        if (privateField || learnedSentenceStore == null || state.selections.size() <= 1) return;
         String code = LearnedSentenceStore.originalInputCode(state);
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
-        String layoutId = learnedLayoutId();
-        final LearnedSentenceStore store = learnedSentenceStore;
-        final String learnedCode = code;
-        final String learnedPinyin = pinyin;
-        final String learnedText = text;
-        LearningDiagnostics.record("sentence_learning_queued");
-        pendingLearningActions.add(() -> store.learn(
-                layoutId, learnedCode, learnedPinyin, learnedText));
+        learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, text);
+        LearningDiagnostics.record("sentence_learning_saved");
     }
 
     /**
