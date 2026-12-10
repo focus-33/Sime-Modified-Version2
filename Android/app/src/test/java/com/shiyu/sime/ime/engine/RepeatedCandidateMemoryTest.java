@@ -1,7 +1,6 @@
 package com.shiyu.sime.ime.engine;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -11,34 +10,36 @@ import org.junit.Test;
 
 public class RepeatedCandidateMemoryTest {
     @Test
-    public void thirdLowerRankedSelectionPromotesAndPersistsPerInput() throws Exception {
+    public void everySelectionBecomesFirstAndPreviousChoicesKeepAccumulatedBoost() throws Exception {
         File file = File.createTempFile("sime-repeat-candidate", ".txt");
         //noinspection ResultOfMethodCallIgnored
         file.delete();
         RepeatedCandidateMemory memory = new RepeatedCandidateMemory(file);
 
-        assertFalse(memory.recordSelection("54244", "疾驰", true));
-        assertFalse(memory.recordSelection("54244", "疾驰", true));
-        assertEquals(2, memory.selectionCount("54244", "疾驰"));
-        assertTrue(memory.recordSelection("54244", "疾驰", true));
-        assertEquals("疾驰", memory.forcedFirst("54244"));
+        assertTrue(memory.recordSelection("54244", "鸡翅"));
+        assertEquals("鸡翅", memory.lastSelected("54244"));
+        assertEquals(1, memory.selectionScore("54244", "鸡翅"));
 
-        // The promotion is isolated to this exact code.
-        assertNull(memory.forcedFirst("544"));
-        assertFalse(memory.recordSelection("54244", "屐齿", false));
+        assertTrue(memory.recordSelection("54244", "疾驰"));
+        assertEquals("疾驰", memory.lastSelected("54244"));
+        assertEquals(1, memory.selectionScore("54244", "鸡翅"));
+        assertEquals(1, memory.selectionScore("54244", "疾驰"));
+
+        memory.recordSelection("54244", "鸡翅");
+        memory.recordSelection("54244", "鸡翅");
+        assertEquals("鸡翅", memory.lastSelected("54244"));
+        assertEquals(3, memory.selectionScore("54244", "鸡翅"));
+        assertEquals(1, memory.selectionScore("54244", "疾驰"));
 
         RepeatedCandidateMemory restored = new RepeatedCandidateMemory(file);
-        assertEquals("疾驰", restored.forcedFirst("54244"));
-        assertEquals(3, restored.selectionCount("54244", "疾驰"));
+        assertEquals("鸡翅", restored.lastSelected("54244"));
+        assertEquals(3, restored.selectionScore("54244", "鸡翅"));
+        assertEquals(1, restored.selectionScore("54244", "疾驰"));
+        assertNull(restored.lastSelected("544"));
 
-        // A different candidate takes over after its own third lower-ranked choice.
-        restored.recordSelection("54244", "屐齿", true);
-        restored.recordSelection("54244", "屐齿", true);
-        assertTrue(restored.recordSelection("54244", "屐齿", true));
-        assertEquals("屐齿", restored.forcedFirst("54244"));
-
-        restored.removeInvolving("屐齿");
-        assertNull(restored.forcedFirst("54244"));
+        restored.removeInvolving("鸡翅");
+        assertNull(restored.lastSelected("54244"));
+        assertEquals(0, restored.selectionScore("54244", "鸡翅"));
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
