@@ -291,9 +291,17 @@ public class InputKernelTest {
         assertEquals(2, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
         assertEquals("ji'chi", store.find("T9_SIMPLIFIED", "54244").get(0).pinyin);
 
-        // Remove the decoder result entirely. The third identical T9 input must
-        // recover the word from Java learning memory alone.
+        // The ordinary full-code path must recall the learned word without any
+        // manual syllable confirmation. This mirrors the device's standalone jichi test.
         decoder.numSentenceMap.clear();
+        kernel.onKey(SimeKey.clear());
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        assertTrue("ordinary T9 input must recall the twice-selected word before tapping ji",
+                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)
+                        && c.consumed == 5));
+
+        // Then verify the same word remains available after manual syllable confirmation.
+
         // The native decoder still knows the single-character reading 屐, but no longer
         // contains the learned two-character word. This reproduces the real failure mode:
         // tappedSyllableCandidates() used to replace and discard Java-learned continuations.
