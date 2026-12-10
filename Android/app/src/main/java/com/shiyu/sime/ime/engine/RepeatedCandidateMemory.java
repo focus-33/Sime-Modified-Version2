@@ -202,7 +202,7 @@ public final class RepeatedCandidateMemory {
     }
 
     private static String key(String code, String text) {
-        return code + '\\u0000' + (text == null ? "" : text);
+        return code + Character.toString((char) 1) + (text == null ? "" : text);
     }
 
     private static boolean empty(String s) {
