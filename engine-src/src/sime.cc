@@ -1583,8 +1583,6 @@ void Sime::Process(std::vector<Node>& net,
     std::size_t visited_edges = 0;
     std::size_t score_move_calls = 0;
     std::size_t user_adjust_calls = 0;
-    std::size_t score_cache_hits = 0;
-    std::size_t score_cache_misses = 0;
     std::size_t user_edges = 0;
     std::size_t span_sort_calls = 0;
     std::size_t candidate_states = 0;
@@ -1595,25 +1593,10 @@ void Sime::Process(std::vector<Node>& net,
     // Clearing a group preserves its capacity and avoids repeated allocations.
     std::vector<std::vector<State>> by_span(net.size());
 
-    // For one incoming beam state, every edge with the same token ID has
-    // the same LM transition and user-sentence adjustment. Cache that pure
-    // calculation; edge-specific end positions, penalties and backtraces
-    // are still applied independently below.
-    struct CachedTransition {
-        float_t lm_step = 0.0;
-        float_t user_adjust = 0.0;
-        Scorer::Pos pos{};
-    };
-    std::unordered_map<TokenID, CachedTransition> transition_cache;
-
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
-        if (column.es.size() > transition_cache.size()) {
-            transition_cache.reserve(column.es.size());
-        }
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
             const auto& value = *it;
-            transition_cache.clear();
             if (trace) ++processed_states;
 
             if (!contextual_t9_pruning) {
@@ -1673,44 +1656,27 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 float_t step = 0.0;
                 float_t user_adjust = 0.0;
-                Scorer::Pos cur_pos{};
-                const auto cached = transition_cache.find(word.id);
-                if (cached != transition_cache.end()) {
-                    step = cached->second.lm_step;
-                    user_adjust = cached->second.user_adjust;
-                    cur_pos = cached->second.pos;
-                    if (trace) ++score_cache_hits;
-                } else {
-                    // Sample actual cache misses, not edge visits: cache hits
-                    // do not execute these functions and must not skew estimates.
-                    const bool sample_transition =
-                        trace && ((score_move_calls & 63u) == 0u);
-                    Scorer::Pos next_pos{};
-                    const auto score_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
-                    step = scorer_.ScoreMove(value.pos, word.id, next_pos);
-                    if (trace) {
-                        ++score_move_calls;
-                        ++score_cache_misses;
-                    }
-                    if (sample_transition) {
-                        score_move_ms += trace_ms(score_begin, TraceClock::now()) * 64.0;
-                    }
-                    const auto back_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
-                    scorer_.Back(next_pos);
-                    if (sample_transition) scorer_back_ms += trace_ms(back_begin, TraceClock::now()) * 64.0;
-                    cur_pos = next_pos;
+                Scorer::Pos cur_pos = value.pos;
+                Scorer::Pos next_pos{};
+                const auto score_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
+                if (trace) ++score_move_calls;
+                if (sample_edge) {
+                    score_move_ms += trace_ms(score_begin, TraceClock::now()) * 64.0;
+                }
+                const auto back_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                scorer_.Back(next_pos);
+                if (sample_edge) scorer_back_ms += trace_ms(back_begin, TraceClock::now()) * 64.0;
+                cur_pos = next_pos;
 
-                    if (user_sentence_enabled_) {
-                        const auto adjust_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
-                        user_adjust = user_sentence_.CostAdjustment(
-                            value.backtrace_token, word.id, step);
-                        if (trace) ++user_adjust_calls;
-                        if (sample_transition) {
-                            user_adjust_ms += trace_ms(adjust_begin, TraceClock::now()) * 64.0;
-                        }
+                if (user_sentence_enabled_) {
+                    const auto adjust_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                    user_adjust = user_sentence_.CostAdjustment(
+                        value.backtrace_token, word.id, step);
+                    if (trace) ++user_adjust_calls;
+                    if (sample_edge) {
+                        user_adjust_ms += trace_ms(adjust_begin, TraceClock::now()) * 64.0;
                     }
-                    transition_cache.emplace(
-                        word.id, CachedTransition{step, user_adjust, cur_pos});
                 }
                 const float_t next_cost =
                     value.score + step + word.penalty + user_adjust;
@@ -1756,16 +1722,15 @@ void Sime::Process(std::vector<Node>& net,
     if (trace) {
         __android_log_print(
             ANDROID_LOG_INFO, "SimeProcessPerf",
-            "states=%zu edges=%zu scoreCalls=%zu cacheHits=%zu cacheMisses=%zu "
-            "sample=1/64 scoreMoveMs=%.3f backMs=%.3f adjustCalls=%zu adjustMs=%.3f "
-            "groupPushMs=%.3f candidateBuildMs=%.3f candidates=%zu sortCalls=%zu "
-            "sortMs=%.3f inserted=%zu insertMs=%.3f userEdges=%zu userInsertMs=%.3f "
+            "states=%zu edges=%zu scoreCalls=%zu sample=1/64 scoreMoveMs=%.3f "
+            "backMs=%.3f adjustCalls=%zu adjustMs=%.3f groupPushMs=%.3f "
+            "candidateBuildMs=%.3f candidates=%zu sortCalls=%zu sortMs=%.3f "
+            "inserted=%zu insertMs=%.3f userEdges=%zu userInsertMs=%.3f "
             "spanGroups=%zu",
-            processed_states, visited_edges, score_move_calls, score_cache_hits,
-            score_cache_misses, score_move_ms, scorer_back_ms, user_adjust_calls,
-            user_adjust_ms, group_push_ms, candidate_build_ms, candidate_states,
-            span_sort_calls, sort_ms, inserted_states, state_insert_ms,
-            user_edges, user_insert_ms, span_groups);
+            processed_states, visited_edges, score_move_calls, score_move_ms,
+            scorer_back_ms, user_adjust_calls, user_adjust_ms, group_push_ms,
+            candidate_build_ms, candidate_states, span_sort_calls, sort_ms,
+            inserted_states, state_insert_ms, user_edges, user_insert_ms, span_groups);
     }
 #endif
 }
