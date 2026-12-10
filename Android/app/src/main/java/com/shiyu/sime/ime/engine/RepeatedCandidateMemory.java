@@ -112,7 +112,7 @@ public final class RepeatedCandidateMemory {
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                String[] p = line.split("\\t", -1);
+                String[] p = line.split(String.valueOf((char) 9), -1);
                 try {
                     if (p.length == 5 && "C".equals(p[0])) {
                         String code = dec(p[1]), text = dec(p[2]);
