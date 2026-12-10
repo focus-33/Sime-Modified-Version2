@@ -265,6 +265,28 @@ public class InputKernel {
         java.util.HashSet<String> seenTexts = new java.util.HashSet<>();
 
         if (!privateField && learnedSentenceStore != null) {
+            // A learned multi-syllable word may be longer than the syllables the user
+            // has manually confirmed so far. Query by the ORIGINAL complete T9 code,
+            // then require the learned reading to begin with every confirmed syllable.
+            // findByPinyin(compact) is exact and cannot find "ji'chi" while only "ji" is fixed.
+            String originalCode = LearnedSentenceStore.originalInputCode(state);
+            for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
+                if (!learnedLayoutId().equals(e.layout) || e.uses < 2
+                        || !originalCode.equals(e.code) || e.text == null
+                        || e.text.isEmpty() || e.pinyin == null) continue;
+                String[] learnedSyllables = e.pinyin.toLowerCase(java.util.Locale.ROOT).split("'");
+                if (learnedSyllables.length < k) continue;
+                boolean prefixMatches = true;
+                for (int i = 0; i < k; i++) {
+                    if (!run[i].equals(learnedSyllables[i])) {
+                        prefixMatches = false;
+                        break;
+                    }
+                }
+                if (prefixMatches && seenTexts.add(e.text)) {
+                    list.add(new DecodeResult(e.text, e.pinyin, consumedInput));
+                }
+            }
             for (LearnedSentenceStore.Entry e
                     : learnedSentenceStore.findByPinyin(learnedLayoutId(), compact)) {
                 if (tuning != null && tuning.isBlocked(e.text)) continue;
