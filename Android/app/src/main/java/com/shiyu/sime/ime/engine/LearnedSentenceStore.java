@@ -64,6 +64,11 @@ public final class LearnedSentenceStore {
         load();
     }
 
+    /** Return whether any learned sentence is stored, without copying the full snapshot. */
+    public synchronized boolean hasEntries() {
+        return !entries.isEmpty();
+    }
+
     /** Return a stable snapshot of all learned sentences for backup/export. */
     public synchronized List<Entry> entries() {
         return new ArrayList<>(entries.values());
