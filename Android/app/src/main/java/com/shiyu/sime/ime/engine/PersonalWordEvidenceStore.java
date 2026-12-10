@@ -128,11 +128,11 @@ public final class PersonalWordEvidenceStore {
                 new FileOutputStream(file, false), StandardCharsets.UTF_8))) {
             for (Entry entry : entries.values()) {
                 writer.write(encode(entry.pinyin));
-                writer.write('\\t');
+                writer.write('\t');
                 writer.write(encode(entry.text));
-                writer.write('\\t');
+                writer.write('\t');
                 writer.write(Float.toString(entry.evidence));
-                writer.write('\\t');
+                writer.write('\t');
                 writer.write(Float.toString(entry.negative));
                 writer.newLine();
             }
@@ -142,7 +142,7 @@ public final class PersonalWordEvidenceStore {
     }
 
     private static String key(String text, String pinyin) {
-        return normalize(pinyin) + "\\u0001" + (text == null ? "" : text);
+        return normalize(pinyin) + "\u0001" + (text == null ? "" : text);
     }
 
     private static String normalize(String pinyin) {
