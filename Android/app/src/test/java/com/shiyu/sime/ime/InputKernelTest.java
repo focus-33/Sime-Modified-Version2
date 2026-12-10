@@ -296,9 +296,9 @@ public class InputKernelTest {
         decoder.numSentenceMap.clear();
         kernel.onKey(SimeKey.clear());
         for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
-        assertTrue("ordinary T9 input must recall the twice-selected word before tapping ji",
-                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)
-                        && c.consumed == 5));
+        assertTrue("ordinary T9 input must put the twice-selected word first before tapping ji",
+                !candidates().isEmpty() && "屐齿".equals(candidates().get(0).text)
+                        && candidates().get(0).consumed == 5);
 
         // Then verify the same word remains available after manual syllable confirmation.
 
@@ -353,7 +353,11 @@ public class InputKernelTest {
         kernel.setLearnedSentenceStore(store);
 
         String digits = "9464" + "5426" + "54" + "244" + "946" + "2264" + "824";
-        decoder.putNumSentence("", digits,
+        // The decoder cannot decode the whole numeric buffer in one pass. It can
+        // decode the sentence after the first syllable is fixed; the kernel must probe
+        // that same path proactively, without requiring the user to tap "ying".
+        decoder.putT9PinyinSyllables(digits, "ying");
+        decoder.putNumSentence("ying", digits.substring(4),
                 r("应怜鸡翅印苍苔", "ying'lian'ji'chi'yin'cang'tai", digits.length()));
         for (char d : digits.toCharArray()) kernel.onKey(SimeKey.digit(d));
 
