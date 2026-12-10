@@ -1227,7 +1227,7 @@ public class InputKernel {
             return;
         }
         if (!candidates.isEmpty()) {
-            onHanziCandidatePickInternal(0);
+            onHanziCandidatePickInternal(0, new int[] {0});
         }
     }
 
