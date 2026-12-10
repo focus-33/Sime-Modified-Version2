@@ -1777,6 +1777,14 @@ public class InputKernel {
         String digits = (digitStart < len)
                 ? state.buffer.substring(digitStart, len)
                 : "";
+        // Share one native segmentation result between the speculative fallback probe
+        // and the visible pinyin-alternative strip. Calling JNI twice for the same
+        // unchanged digit buffer added avoidable work to every T9 keystroke.
+        String[] t9SyllableAlternatives =
+                chineseLayout == ChineseLayout.T9 && !digits.isEmpty()
+                        ? decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS)
+                        : new String[0];
+
         String start = bufferLetters;
         int startStripped = 0;
         while (start.startsWith("'")) {
@@ -1792,15 +1800,6 @@ public class InputKernel {
         } else {
             raw = new DecodeResult[0];
         }
-
-        // Run the required full-buffer decode before optional T9 segmentation.
-        // If another key arrived while JNI was decoding, the intermediate buffer
-        // is already obsolete; skip the extra segmentation and fallback probes.
-        String[] t9SyllableAlternatives =
-                chineseLayout == ChineseLayout.T9 && !digits.isEmpty()
-                        && pendingKeys.get() == 0
-                        ? decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS)
-                        : new String[0];
 
         List<DecodeResult> learnedCandidates = new ArrayList<>();
         // [PD-V15] words learned earlier, matched only at the start of longer input
