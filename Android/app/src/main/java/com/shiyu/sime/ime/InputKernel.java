@@ -1758,16 +1758,9 @@ public class InputKernel {
             return;
         }
 
-        final long perfStartNs = System.nanoTime();
-        final boolean perfTarget = chineseLayout == ChineseLayout.T9
-                && "5467426336345".contentEquals(state.buffer);
         String cacheKey = decodeCacheKey();
         DecodedSnapshot cached = decodeCache.get(cacheKey);
         if (cached != null) {
-            if (perfTarget) {
-                Log.i("SimeDecodePerf", "digits=5467426336345 cache=HIT totalMs="
-                        + ((System.nanoTime() - perfStartNs) / 1000000.0));
-            }
             candidates = cached.candidates;
             pinyinAlts = cached.pinyinAlts;
             topUnits = cached.topUnits;
@@ -1785,7 +1778,6 @@ public class InputKernel {
         String digits = (digitStart < len)
                 ? state.buffer.substring(digitStart, len)
                 : "";
-        long perfStageNs = System.nanoTime();
         // Share one native segmentation result between the speculative fallback probe
         // and the visible pinyin-alternative strip. Calling JNI twice for the same
         // unchanged digit buffer added avoidable work to every T9 keystroke.
@@ -1793,11 +1785,6 @@ public class InputKernel {
                 chineseLayout == ChineseLayout.T9 && !digits.isEmpty()
                         ? decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS)
                         : new String[0];
-        if (perfTarget) {
-            Log.i("SimeDecodePerf", "digits=5467426336345 cache=MISS segmentationMs="
-                    + ((System.nanoTime() - perfStageNs) / 1000000.0));
-        }
-
         String start = bufferLetters;
         int startStripped = 0;
         while (start.startsWith("'")) {
@@ -1805,7 +1792,6 @@ public class InputKernel {
             startStripped++;
         }
 
-        perfStageNs = System.nanoTime();
         DecodeResult[] raw;
         if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             raw = decoder.decodeNumSentence(start, digits, EXTRA_SENTENCES);
@@ -1815,12 +1801,6 @@ public class InputKernel {
             raw = new DecodeResult[0];
         }
 
-        if (perfTarget) {
-            Log.i("SimeDecodePerf", "digits=5467426336345 nativeDecodeMs="
-                    + ((System.nanoTime() - perfStageNs) / 1000000.0)
-                    + " rawCandidates=" + raw.length);
-        }
-        perfStageNs = System.nanoTime();
 
         List<DecodeResult> learnedCandidates = new ArrayList<>();
         // [PD-V15] words learned earlier, matched only at the start of longer input
@@ -1862,13 +1842,6 @@ public class InputKernel {
                     digits, consumedInput, raw, t9SyllableAlternatives);
         }
 
-        if (perfTarget) {
-            Log.i("SimeDecodePerf", "digits=5467426336345 firstSyllableProbeMs="
-                    + ((System.nanoTime() - perfStageNs) / 1000000.0)
-                    + " exactLearned=" + exactLearnedEntries.size()
-                    + " rawAfterProbe=" + raw.length);
-        }
-        perfStageNs = System.nanoTime();
 
         // Previously confirmed sentences are collected as fallback candidates. They are
         // appended after native decoder results below, never allowed to reserve native keys.
@@ -1979,15 +1952,6 @@ public class InputKernel {
                     learnedInteriorCandidates, memoryKeys);
         }
 
-        if (perfTarget) {
-            Log.i("SimeDecodePerf", "digits=5467426336345 learnedAndPersonalMatchingMs="
-                    + ((System.nanoTime() - perfStageNs) / 1000000.0)
-                    + " decoded=" + decoded.size()
-                    + " learned=" + learnedCandidates.size()
-                    + " personal=" + personalCandidates.size()
-                    + " interior=" + learnedInteriorCandidates.size());
-        }
-        perfStageNs = System.nanoTime();
 
         // Contextual selection memory is reserved for candidates without a native word ID.
         // Existing memory records learned before this rule therefore cannot keep boosting
@@ -2166,13 +2130,6 @@ public class InputKernel {
         }
         decodeCache.put(cacheKey,
                 new DecodedSnapshot(candidates, pinyinAlts, topUnits));
-        if (perfTarget) {
-            Log.i("SimeDecodePerf", "digits=5467426336345 rankingAndPublishMs="
-                    + ((System.nanoTime() - perfStageNs) / 1000000.0)
-                    + " totalMs=" + ((System.nanoTime() - perfStartNs) / 1000000.0)
-                    + " finalCandidates=" + candidates.size()
-                    + " pinyinAlternatives=" + pinyinAlts.size());
-        }
     }
 
     /**
