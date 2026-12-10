@@ -1871,7 +1871,29 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && !start.isEmpty()) {
             List<DecodeResult> syllableOnly = tappedSyllableCandidates(start, startStripped,
                     raw, consumedInput);
-            if (syllableOnly != null) out = syllableOnly;
+            if (syllableOnly != null) {
+                // A manually confirmed first syllable narrows ordinary decoder results to
+                // that syllable's characters. Do not discard Java-learned multi-syllable
+                // words that match the complete typed code: they are valid continuations
+                // (e.g. learned "ji'chi" while the user has tapped only "ji").
+                java.util.HashSet<String> syllableKeys = new java.util.HashSet<>();
+                for (DecodeResult candidate : syllableOnly) {
+                    syllableKeys.add(candidateKey(candidate));
+                }
+                for (DecodeResult learned : learnedCandidates) {
+                    if (matchesManualPinyinPicks(learned.units)
+                            && syllableKeys.add(candidateKey(learned))) {
+                        syllableOnly.add(learned);
+                    }
+                }
+                for (DecodeResult learned : learnedPrefixCandidates) {
+                    if (matchesManualPinyinPicks(learned.units)
+                            && syllableKeys.add(candidateKey(learned))) {
+                        syllableOnly.add(learned);
+                    }
+                }
+                out = syllableOnly;
+            }
         }
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
         // including learned and personal-dictionary ones. They start with high priority
