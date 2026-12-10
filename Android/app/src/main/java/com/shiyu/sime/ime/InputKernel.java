@@ -1967,6 +1967,8 @@ public class InputKernel {
             for (DecodeResult candidate : out) {
                 boolean rejected = false;
                 for (QuickPhraseStore.Entry entry : personalDictionary) {
+                    if (entry == null || entry.text == null || entry.text.isEmpty()
+                            || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
                     String entryPinyin = segmentPersonalPinyin(entry.pinyin);
                     if (personalCombinationMemory.isRejected(
                             typedCode, entryPinyin, entry.text)
@@ -2666,6 +2668,8 @@ public class InputKernel {
             if (!(alternativePinyin.equals(selectedPinyin)
                     || alternativePinyin.startsWith(selectedPinyin + "'"))) continue;
             for (QuickPhraseStore.Entry entry : personalDictionary) {
+                if (entry == null || entry.text == null || entry.text.isEmpty()
+                        || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
                 String entryPinyin = segmentPersonalPinyin(entry.pinyin);
                 if (selected.text.contains(entry.text)
                         || !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
