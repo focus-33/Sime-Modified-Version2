@@ -1821,13 +1821,22 @@ public class InputKernel {
                 : typedLetters + typedDigits;
         int consumedInput = state.buffer.length() - sel;
 
-        // If the full T9 decode cannot produce a complete sentence, probe the legal
-        // first-syllable alternatives. This is the same decode path used after the user
-        // taps that syllable, but without requiring the tap. Only exact full-code readings
-        // are accepted, so a speculative prefix can never consume or mislabel a partial tail.
+        // Resolve exact learned matches once. They are already valid full-input candidates,
+        // so speculative first-syllable decoding cannot add useful recall for this code.
+        // Reusing this snapshot also avoids copying/scanning the complete learning store twice
+        // on every T9 keystroke.
+        List<LearnedSentenceStore.Entry> exactLearnedEntries = Collections.emptyList();
+        if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
+            exactLearnedEntries = learnedSentenceStore.find(
+                    learnedLayoutId(), typedCode.toLowerCase(java.util.Locale.ROOT));
+        }
+
+        // If neither the native decode nor an exact learned entry covers the whole input,
+        // probe legal first-syllable alternatives. Exact learned matches are already appended
+        // below, so probing them again only repeats expensive native decodes.
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !digits.isEmpty()
                 && !privateField && learnedSentenceStore != null
-                && !learnedSentenceStore.entries().isEmpty()) {
+                && exactLearnedEntries.isEmpty() && !learnedSentenceStore.entries().isEmpty()) {
             raw = probeT9FirstSyllableAlternatives(
                     digits, consumedInput, raw, t9SyllableAlternatives);
         }
@@ -1835,9 +1844,7 @@ public class InputKernel {
         // Previously confirmed sentences are collected as fallback candidates. They are
         // appended after native decoder results below, never allowed to reserve native keys.
         if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
-            String layoutId = learnedLayoutId();
-            for (LearnedSentenceStore.Entry entry :
-                    learnedSentenceStore.find(layoutId, typedCode.toLowerCase())) {
+            for (LearnedSentenceStore.Entry entry : exactLearnedEntries) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
