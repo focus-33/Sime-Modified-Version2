@@ -1836,7 +1836,7 @@ public class InputKernel {
         // below, so probing them again only repeats expensive native decodes.
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !digits.isEmpty()
                 && !privateField && learnedSentenceStore != null
-                && exactLearnedEntries.isEmpty() && !learnedSentenceStore.entries().isEmpty()) {
+                && exactLearnedEntries.isEmpty() && learnedSentenceStore.hasEntries()) {
             raw = probeT9FirstSyllableAlternatives(
                     digits, consumedInput, raw, t9SyllableAlternatives);
         }
