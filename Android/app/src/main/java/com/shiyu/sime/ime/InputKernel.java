@@ -451,7 +451,38 @@ public class InputKernel {
     public void setPersonalDictionary(List<QuickPhraseStore.Entry> entries) {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
-        engineRunner.post(() -> { personalDictionary = copy; clearDecodeCache(); });
+        engineRunner.post(() -> {
+            personalDictionary = copy;
+            pushPersonalDictionaryToDecoder();
+            clearDecodeCache();
+        });
+    }
+
+    /** Push the complete personal-dictionary snapshot to the native decoder. */
+    private void pushPersonalDictionaryToDecoder() {
+        List<String> texts = new ArrayList<>();
+        List<String> pieces = new ArrayList<>();
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry == null || entry.text == null || entry.text.isEmpty()
+                    || entry.pinyin == null || entry.pinyin.isEmpty()) {
+                continue;
+            }
+            String segmented = segmentPersonalPinyin(entry.pinyin);
+            if (segmented.isEmpty()) continue;
+            texts.add(entry.text);
+            pieces.add(segmented);
+        }
+
+        int size = texts.size();
+        String[] textArray = texts.toArray(new String[size]);
+        String[] piecesArray = pieces.toArray(new String[size]);
+        float[] evidence = new float[size];
+        float[] negative = new float[size];
+        for (int i = 0; i < size; i++) {
+            evidence[i] = 2.0f;
+            negative[i] = 0.0f;
+        }
+        decoder.setUserWords(textArray, piecesArray, evidence, negative);
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
@@ -722,6 +753,7 @@ public class InputKernel {
     public void onEngineReady() {
         engineRunner.post(() -> {
             state.maxContextIds = decoder.contextSize();
+            pushPersonalDictionaryToDecoder();
             clearDecodeCache();
             if (isChineseLike() && !state.buffer.isEmpty()) {
                 redecodeAndPublish();
