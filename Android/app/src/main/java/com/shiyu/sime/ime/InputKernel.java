@@ -1018,7 +1018,6 @@ public class InputKernel {
     private void fireCommitText(String text) {
         clearDecodeCache();
         decoder.onUserCommit(text);
-        if (tuning != null) tuning.onCommit(text);
         final List<Runnable> actions = new ArrayList<>(pendingLearningActions);
         pendingLearningActions.clear();
         // Candidate selection itself is the explicit learning signal. Persist it on

@@ -84,6 +84,7 @@ public class SimeEngine {
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
+    private volatile String[] blockedTextSnapshot = new String[0];
 
     /**
      * Absolute path to the on-disk user-sentence history file.
@@ -114,7 +115,9 @@ public class SimeEngine {
     }
 
     public void setBlockedTexts(String[] texts) {
-        if (ready) nativeSetBlockedTexts(texts != null ? texts : new String[0]);
+        String[] snapshot = texts != null ? texts.clone() : new String[0];
+        blockedTextSnapshot = snapshot;
+        if (ready) nativeSetBlockedTexts(snapshot);
     }
 
     /** Max context tokens the LM can use (n-gram order minus 1). */
@@ -385,6 +388,7 @@ public class SimeEngine {
                 new File(dataDir, USER_SENTENCE_FILENAME).getAbsolutePath();
             nativeLoadUserSentence(userSentencePath);
             nativeSetUserSentenceEnabled(true);
+            nativeSetBlockedTexts(blockedTextSnapshot);
             ready = true;
             Log.i(TAG, "engine ready");
             notifyReady();
