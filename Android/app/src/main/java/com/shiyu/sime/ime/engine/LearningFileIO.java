@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -53,7 +54,7 @@ public final class LearningFileIO {
         }
     }
 
-    public static synchronized boolean writeAtomically(File file, String content) {
+    public static boolean writeAtomically(File file, String content) {
         if (file == null || content == null) return false;
         if (Boolean.TRUE.equals(DEFER_WRITES.get())) {
             final File target = file;
@@ -65,7 +66,21 @@ public final class LearningFileIO {
                 return false;
             }
         }
+        flushPendingWrites();
         return writeAtomicallyNow(file, content);
+    }
+
+    /** Wait until all queued learning snapshots have reached stable storage. */
+    public static void flushPendingWrites() {
+        CountDownLatch barrier = new CountDownLatch(1);
+        try {
+            WRITER.execute(barrier::countDown);
+            barrier.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
+            // The writer is shutting down; already queued work is best-effort.
+        }
     }
 
     private static synchronized boolean writeAtomicallyNow(File file, String content) {
