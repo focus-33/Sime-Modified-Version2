@@ -1128,12 +1128,12 @@ public class InputKernelTest {
     @Test
     public void personalDictionarySnapshotIsPushedToDecoderAndEmptySnapshotClearsIt() {
         kernel.setPersonalDictionary(Arrays.asList(
-                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("人工智能", "rengongzhineng"),
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi"),
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("旧短语", "")));
 
         assertEquals(1, decoder.userWordTexts.length);
-        assertEquals("人工智能", decoder.userWordTexts[0]);
-        assertEquals("ren'gong'zhi'neng", decoder.userWordPieces[0]);
+        assertEquals("屐齿", decoder.userWordTexts[0]);
+        assertEquals("ji'chi", decoder.userWordPieces[0]);
         assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
         assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
 
