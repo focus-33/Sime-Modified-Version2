@@ -285,7 +285,7 @@ public class InputKernelTest {
         // The first word is only a provisional prefix selection: it must not
         // be persisted until the remaining syllable is selected and the text commits.
         assertTrue("an uncommitted prefix must not be learned yet", store.entries().isEmpty());
-        decoder.putNumSentence("ji'chi", "64", r("你", "ni", 2));
+        decoder.putNumSentence("", "64", r("你", "ni", 2));
         assertTrue("the remaining syllable should still have a candidate",
                 candidates().stream().anyMatch(c -> "你".equals(c.text)));
         int remainderIndex = -1;
