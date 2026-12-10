@@ -99,7 +99,9 @@ public final class PersonalWordEvidenceStore {
     }
 
     private void load() {
-        if (file == null || !file.isFile()) return;
+        if (file == null) return;
+        LearningFileIO.recover(file);
+        if (!file.isFile()) return;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
@@ -123,23 +125,14 @@ public final class PersonalWordEvidenceStore {
 
     private void save() {
         if (file == null) return;
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) return;
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                new FileOutputStream(file, false), StandardCharsets.UTF_8))) {
-            for (Entry entry : entries.values()) {
-                writer.write(encode(entry.pinyin));
-                writer.write('\t');
-                writer.write(encode(entry.text));
-                writer.write('\t');
-                writer.write(Float.toString(entry.evidence));
-                writer.write('\t');
-                writer.write(Float.toString(entry.negative));
-                writer.newLine();
-            }
-        } catch (IOException ignored) {
-            // Keep the in-memory evidence; a later mutation can retry persistence.
+        StringBuilder data = new StringBuilder();
+        for (Entry entry : entries.values()) {
+            data.append(encode(entry.pinyin)).append('\t')
+                    .append(encode(entry.text)).append('\t')
+                    .append(Float.toString(entry.evidence)).append('\t')
+                    .append(Float.toString(entry.negative)).append('\n');
         }
+        LearningFileIO.writeAtomically(file, data.toString());
     }
 
     private static String key(String text, String pinyin) {
