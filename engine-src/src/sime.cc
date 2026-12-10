@@ -1727,7 +1727,7 @@ std::vector<DecodeResult> Sime::DecodeSentence(
         std::u32string text_u32 = ToText(edge);
         if (text_u32.empty()) continue;
         std::string text_utf8 = TextFromU32(text_u32);
-        if (dedup.contains(text_utf8)) continue;
+        if (blocked_texts_.contains(text_utf8) || dedup.contains(text_utf8)) continue;
 
         std::size_t distance = (total > edge.end) ? (total - edge.end) : 0;
         float_t dist_penalty =
