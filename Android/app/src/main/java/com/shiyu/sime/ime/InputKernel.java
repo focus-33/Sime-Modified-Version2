@@ -2914,6 +2914,12 @@ public class InputKernel {
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
         learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, text);
+        // A phrase assembled from separately confirmed syllables is one explicit
+        // choice for the complete original T9 code. Promote that exact phrase just
+        // like a directly tapped candidate, so its next full-code lookup is first.
+        if (chineseLayout == ChineseLayout.T9 && repeatedCandidateMemory != null) {
+            repeatedCandidateMemory.recordSelection(code, text);
+        }
         LearningDiagnostics.record("sentence_learning_saved");
     }
 
