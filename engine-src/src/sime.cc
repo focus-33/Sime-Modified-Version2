@@ -497,8 +497,7 @@ void Sime::InitNumNet(std::string_view start,
                 digit_bounds.push_back(pos);
                 digit_is_syllable.push_back(false);
                 continue;
-            }
-            bool terminal = false;
+            }            bool terminal = false;
             std::size_t best = 1;
             for (std::size_t len = std::min(d - pos, std::size_t(6));
                  len >= 2; --len) {
@@ -941,7 +940,8 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     std::string combined_input(start);
     combined_input += nums;
 
-    const bool trace_target = nums == "5467426336345" && start.empty();
+    const bool trace_target = start.empty() &&
+        (nums == "546742633634" || nums == "5467426336345");
     const auto trace_now = [] { return std::chrono::steady_clock::now(); };
     const auto trace_ms = [](std::chrono::steady_clock::time_point a,
                              std::chrono::steady_clock::time_point b) {
@@ -997,8 +997,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
-    Process(net, /*contextual_t9_pruning=*/true);
-    const auto processed = trace_target ? trace_now()
+    Process(net, /*contextual_t9_pruning=*/true);    const auto processed = trace_target ? trace_now()
                                         : std::chrono::steady_clock::time_point{};
 
     // See DecodeSentence: Layer 1 dedups with a local set so beam members
@@ -1497,8 +1496,7 @@ void Sime::PruneNode(std::vector<Link>& edges,
             }
             const auto found = best_by_token.find(candidate.id);
             if (found == best_by_token.end()) {
-                best_by_token.emplace(candidate.id, unique_indices.size());
-                unique_indices.push_back(idx);
+                best_by_token.emplace(candidate.id, unique_indices.size());                unique_indices.push_back(idx);
                 continue;
             }
             auto& kept_idx = unique_indices[found->second];
