@@ -2093,7 +2093,7 @@ public class InputKernel {
                 int[] learnedChars = entry.text.codePoints().toArray();
                 if (learnedSyllables.length < 2
                         || learnedSyllables.length != learnedChars.length
-                        || !entry.code.equals(encodeT9(entry.pinyin))) continue;
+                        || !entry.code.equals(encodeT9(entry.pinyin.replace("'", "")))) continue;
 
                 for (int start = 1; start + learnedSyllables.length < baseSyllables.length; start++) {
                     boolean matches = true;
