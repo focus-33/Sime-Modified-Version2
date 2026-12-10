@@ -204,6 +204,37 @@ public class LearningDataCompatibilityTest {
         assertEquals(now, contexts.entries().get(0).updatedAt);
     }
 
+    @Test public void atomicLearningWriteReplacesExistingFile() throws Exception {
+        File file = new File(temp.getRoot(), "atomic-learning.txt");
+        Files.write(file.toPath(), "old".getBytes(StandardCharsets.UTF_8));
+        assertTrue(LearningFileIO.writeAtomically(file, "new"));
+        assertEquals("new", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        assertTrue(!new File(file.getPath() + ".bak").exists());
+        assertTrue(!new File(file.getPath() + ".tmp").exists());
+    }
+
+    @Test public void recoveryRestoresBackupWhenInterruptedBeforeReplacement() throws Exception {
+        File file = new File(temp.getRoot(), "recover-learning.txt");
+        File backup = new File(file.getPath() + ".bak");
+        File partial = new File(file.getPath() + ".tmp");
+        Files.write(backup.toPath(), "last-good".getBytes(StandardCharsets.UTF_8));
+        Files.write(partial.toPath(), "partial-new".getBytes(StandardCharsets.UTF_8));
+        LearningFileIO.recover(file);
+        assertEquals("last-good", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        assertTrue(!backup.exists());
+        assertTrue(!partial.exists());
+    }
+
+    @Test public void recoveryKeepsCommittedFileAndRemovesStaleBackup() throws Exception {
+        File file = new File(temp.getRoot(), "committed-learning.txt");
+        File backup = new File(file.getPath() + ".bak");
+        Files.write(file.toPath(), "committed".getBytes(StandardCharsets.UTF_8));
+        Files.write(backup.toPath(), "previous".getBytes(StandardCharsets.UTF_8));
+        LearningFileIO.recover(file);
+        assertEquals("committed", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        assertTrue(!backup.exists());
+    }
+
     private static String enc(String value) throws Exception {
         return URLEncoder.encode(value, "UTF-8");
     }
