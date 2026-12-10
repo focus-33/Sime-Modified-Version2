@@ -2858,7 +2858,7 @@ public class InputKernel {
      * owns recall for every user-selected word, regardless of native token IDs.
      */
     private void learnSelectedCandidate(DecodeResult candidate) {
-        if (privateField || learnedSentenceStore == null || candidate == null
+        if (privateField || candidate == null
                 || candidate.text == null || candidate.text.isEmpty()
                 || candidate.units == null || candidate.units.isEmpty()) return;
 
@@ -2886,6 +2886,7 @@ public class InputKernel {
         final String layout = learnedLayoutId();
         final boolean directT9Selection = chineseLayout == ChineseLayout.T9
                 && !hasPendingManualPicks() && repeatedCandidateMemory != null;
+        if (learnedSentenceStore == null && !directT9Selection) return;
         pendingLearningActions.add(() -> {
             if (learnedSentenceStore != null) {
                 learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
