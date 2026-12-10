@@ -96,7 +96,9 @@ public final class RepeatedCandidateMemory {
     }
 
     private void load() {
-        if (file == null || !file.isFile()) return;
+        if (file == null) return;
+        LearningFileIO.recover(file);
+        if (!file.isFile()) return;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
@@ -126,35 +128,17 @@ public final class RepeatedCandidateMemory {
 
     private void save() {
         if (file == null) return;
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) return;
-        File temp = new File(file.getPath() + ".tmp");
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                new FileOutputStream(temp), StandardCharsets.UTF_8))) {
-            for (Entry e : entries.values()) {
-                writer.write("C" + (char) 9 + enc(e.code) + (char) 9 + enc(e.text) + (char) 9
-                        + e.score + (char) 9 + e.updatedAt);
-                writer.newLine();
-            }
-            for (Map.Entry<String, String> e : lastSelected.entrySet()) {
-                writer.write("L" + (char) 9 + enc(e.getKey()) + (char) 9 + enc(e.getValue()));
-                writer.newLine();
-            }
-        } catch (Exception ignored) {
-            return;
+        StringBuilder data = new StringBuilder();
+        for (Entry e : entries.values()) {
+            data.append("C").append((char) 9).append(enc(e.code)).append((char) 9)
+                    .append(enc(e.text)).append((char) 9).append(e.score).append((char) 9)
+                    .append(e.updatedAt).append('\n');
         }
-        if (temp.renameTo(file)) return;
-        if (file.exists() && file.delete() && temp.renameTo(file)) return;
-        try (FileInputStream in = new FileInputStream(temp);
-             FileOutputStream out = new FileOutputStream(file)) {
-            byte[] buffer = new byte[4096];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-        } catch (Exception ignored) {
-            // In-memory learning remains active for this process.
+        for (Map.Entry<String, String> e : lastSelected.entrySet()) {
+            data.append("L").append((char) 9).append(enc(e.getKey())).append((char) 9)
+                    .append(enc(e.getValue())).append('\n');
         }
+        LearningFileIO.writeAtomically(file, data.toString());
     }
 
     private void trim() {
