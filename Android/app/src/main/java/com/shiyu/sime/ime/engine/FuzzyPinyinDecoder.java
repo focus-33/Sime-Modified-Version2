@@ -191,7 +191,8 @@ public final class FuzzyPinyinDecoder implements Decoder {
         String candidateUnits = restoreUnits
                 ? variant.restoreUnits(r.units, unitsOffset) : r.units;
         DecodeResult candidate = new DecodeResult(r.text, candidateUnits, mappedConsumed,
-                r.tokenIds, r.score - variant.penalty, 1, variant.penalty);
+                r.tokenIds, r.score - variant.penalty, 1, variant.penalty,
+                r.containsPersonalWord);
         DecodeResult old = best.get(key);
         if (old == null || candidate.score > old.score) {
             best.put(key, candidate);
