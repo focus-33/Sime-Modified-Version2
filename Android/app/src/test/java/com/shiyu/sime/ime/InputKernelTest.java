@@ -1299,7 +1299,7 @@ public class InputKernelTest {
         assertTrue(candidates().stream().anyMatch(c -> "屐齿的火车".equals(c.text)));
         kernel.onCandidatePick(1); // choose 疾驰的火车; reject only the competing personal-word path
 
-        assertTrue(memory.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
+        assertTrue(memory.isRejected("jichidehuoche", "ji'chi", "屐齿"));
         for (char c : "jichidehuoche".toCharArray()) kernel.onKey(SimeKey.letter(c));
         assertFalse(candidates().stream().anyMatch(c -> "屐齿的火车".equals(c.text)));
         assertTrue(candidates().stream().anyMatch(c -> "疾驰的火车".equals(c.text)));
