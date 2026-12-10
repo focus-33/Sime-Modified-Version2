@@ -68,7 +68,7 @@ public final class FuzzyPinyinEngine {
             if (i != input.length() && input.charAt(i) != '\'') continue;
             if (i > chunkStart) {
                 String chunk = input.substring(chunkStart, i);
-                addChunkVariants(input, chunk, chunkStart, t9, unique);
+                addChunkVariants(input, chunk, chunkStart, t9, fallbackOnly, unique);
             }
             chunkStart = i + 1;
         }
@@ -76,7 +76,7 @@ public final class FuzzyPinyinEngine {
     }
 
     private static void addChunkVariants(String original, String chunk, int offset,
-                                         boolean t9,
+                                         boolean t9, boolean fallbackOnly,
                                          LinkedHashMap<String, FuzzyVariant> out) {
         Set<String> syllableKeys = t9 ? T9_SYLLABLE_KEYS : PINYIN_SYLLABLE_KEYS;
         int n = chunk.length();
