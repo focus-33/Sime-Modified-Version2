@@ -169,7 +169,8 @@ public final class ContextualSelectionMemory {
                     Math.max(globalBoost, contextualBoost));
             adjusted.add(new DecodeResult(candidate.text, candidate.units,
                     candidate.consumed, candidate.tokenIds, candidate.score + boost,
-                    candidate.fuzzyMatchCount, candidate.fuzzyPenalty));
+                    candidate.fuzzyMatchCount, candidate.fuzzyPenalty,
+                    candidate.containsPersonalWord));
         }
         Collections.sort(adjusted, (a, b) -> Float.compare(b.score, a.score));
         return adjusted;
