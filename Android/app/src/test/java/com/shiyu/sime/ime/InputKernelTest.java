@@ -340,6 +340,31 @@ public class InputKernelTest {
                 !candidates().isEmpty() && "屐齿".equals(candidates().get(0).text)
                         && candidates().get(0).consumed == 5);
 
+        // A direct, unsegmented whole-code choice belongs to the independent
+        // repeated-candidate ranking lane and must outrank the manually learned phrase.
+        decoder.putNumSentence("", "54244",
+                r("屐齿", "ji'chi", 5), r("鸡翅", "ji'chi", 5));
+        int chickenWingsIndex = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("鸡翅".equals(candidates().get(i).text)) chickenWingsIndex = i;
+        }
+        assertTrue("the alternative whole-code candidate should be selectable",
+                chickenWingsIndex >= 0);
+        kernel.onCandidatePick(chickenWingsIndex);
+        assertEquals("a direct whole-code pick becomes the latest selection",
+                "鸡翅", preferences.lastSelected("54244"));
+        assertEquals("a direct whole-code pick adds one ranking point",
+                1, preferences.selectionScore("54244", "鸡翅"));
+        assertEquals("manual syllable learning must not leak into direct ranking",
+                0, preferences.selectionScore("54244", "屐齿"));
+
+        kernel.onKey(SimeKey.clear());
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        assertTrue("the latest direct choice should rank first on the next bare T9 input",
+                candidates().size() >= 2
+                        && "鸡翅".equals(candidates().get(0).text)
+                        && "屐齿".equals(candidates().get(1).text));
+
         // Then verify the same word remains available after manual syllable confirmation.
 
         // The native decoder still knows the single-character reading 屐, but no longer
