@@ -17,7 +17,6 @@ public class PersonalCombinationMemoryTest {
     public void rejectionIsExactPersistentAndRemovedWithItsPersonalEntry() throws Exception {
         File file = new File(temp.newFolder(), "personal_combination_memory.txt");
         PersonalCombinationMemory memory = new PersonalCombinationMemory(file);
-        String pinyin = "ji'chi'de'huo'che";
         memory.reject("jichidehuoche", "ji'chi", "屐齿");
 
         assertTrue(memory.isRejected("jichidehuoche", "ji'chi", "屐齿"));
@@ -26,8 +25,8 @@ public class PersonalCombinationMemoryTest {
         assertFalse(memory.isRejected("jichidehuo", "ji'chi", "屐齿"));
 
         PersonalCombinationMemory reloaded = new PersonalCombinationMemory(file);
-        assertTrue(reloaded.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
+        assertTrue(reloaded.isRejected("jichidehuoche", "ji'chi", "屐齿"));
         assertEquals(1, reloaded.removeInvolving("屐齿", "jichi"));
-        assertFalse(reloaded.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
+        assertFalse(reloaded.isRejected("jichidehuoche", "ji'chi", "屐齿"));
     }
 }
