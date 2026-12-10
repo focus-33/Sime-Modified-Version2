@@ -162,6 +162,55 @@ Java_com_shiyu_sime_SimeEngine_nativeT9PinyinSyllables(
     return arr;
 }
 
+// ===== Batched result transfer =====
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_shiyu_sime_SimeEngine_nativeReadResults(
+    JNIEnv* env, jclass /*clazz*/) {
+    jclass result_class = env->FindClass("com/shiyu/sime/ime/engine/DecodeResult");
+    if (!result_class) return nullptr;
+    jmethodID ctor = env->GetMethodID(
+        result_class, "<init>",
+        "(Ljava/lang/String;Ljava/lang/String;I[IFIFZ)V");
+    if (!ctor) {
+        env->DeleteLocalRef(result_class);
+        return nullptr;
+    }
+
+    jobjectArray array = env->NewObjectArray(
+        static_cast<jsize>(g_results.size()), result_class, nullptr);
+    if (!array) {
+        env->DeleteLocalRef(result_class);
+        return nullptr;
+    }
+
+    for (std::size_t i = 0; i < g_results.size(); ++i) {
+        const auto& item = g_results[i];
+        jstring text = env->NewStringUTF(item.text.c_str());
+        jstring units = env->NewStringUTF(item.units.c_str());
+        jintArray token_ids = env->NewIntArray(static_cast<jsize>(item.tokens.size()));
+        if (!item.tokens.empty() && token_ids) {
+            env->SetIntArrayRegion(token_ids, 0,
+                static_cast<jsize>(item.tokens.size()),
+                reinterpret_cast<const jint*>(item.tokens.data()));
+        }
+        jobject result = env->NewObject(
+            result_class, ctor, text, units, static_cast<jint>(item.cnt),
+            token_ids, static_cast<jfloat>(item.score), 0, 0.0f,
+            item.user_word ? JNI_TRUE : JNI_FALSE);
+        if (result) {
+            env->SetObjectArrayElement(array, static_cast<jsize>(i), result);
+            env->DeleteLocalRef(result);
+        }
+        if (text) env->DeleteLocalRef(text);
+        if (units) env->DeleteLocalRef(units);
+        if (token_ids) env->DeleteLocalRef(token_ids);
+        if (env->ExceptionCheck()) break;
+    }
+    env->DeleteLocalRef(result_class);
+    return array;
+}
+
 // ===== Result accessors =====
 
 JNIEXPORT jstring JNICALL
