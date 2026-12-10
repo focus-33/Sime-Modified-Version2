@@ -18,12 +18,12 @@ public class PersonalCombinationMemoryTest {
         File file = new File(temp.newFolder(), "personal_combination_memory.txt");
         PersonalCombinationMemory memory = new PersonalCombinationMemory(file);
         String pinyin = "ji'chi'de'huo'che";
-        memory.reject("jichidehuoche", pinyin, "屐齿的火车");
+        memory.reject("jichidehuoche", "ji'chi", "屐齿");
 
-        assertTrue(memory.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
-        assertFalse(memory.isRejected("jichidehuoche", pinyin, "疾驰的火车"));
-        assertFalse(memory.isRejected("jichidehuoche", "ji'chi'de'huo'cha", "屐齿的火车"));
-        assertFalse(memory.isRejected("jichidehuo", pinyin, "屐齿的火车"));
+        assertTrue(memory.isRejected("jichidehuoche", "ji'chi", "屐齿"));
+        assertFalse(memory.isRejected("jichidehuoche", "ji'chi", "疾驰"));
+        assertFalse(memory.isRejected("jichidehuoche", "ji'chi'de'huo'cha", "屐齿"));
+        assertFalse(memory.isRejected("jichidehuo", "ji'chi", "屐齿"));
 
         PersonalCombinationMemory reloaded = new PersonalCombinationMemory(file);
         assertTrue(reloaded.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
