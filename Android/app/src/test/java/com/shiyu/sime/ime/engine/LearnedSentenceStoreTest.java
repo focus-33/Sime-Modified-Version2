@@ -10,6 +10,7 @@ import java.io.File;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class LearnedSentenceStoreTest {
@@ -44,15 +45,14 @@ public class LearnedSentenceStoreTest {
     }
 
 
-    @Test public void oneSelectionIsNotReturnedUntilConfirmedAgain() {
+    @Test public void oneSelectionIsImmediatelyReturnedForExactCodeAndPinyin() {
         LearnedSentenceStore store = new LearnedSentenceStore(
                 new File(temp.getRoot(), "learned_sentences.txt"));
         store.learn("T9", "98269464", "yuan'yin", "原因");
-        assertTrue(store.find("T9", "98269464").isEmpty());
-        assertTrue(store.findByPinyin("T9", "yuanyin").isEmpty());
-        store.learn("T9", "98269464", "yuan'yin", "原因");
         assertEquals(1, store.find("T9", "98269464").size());
         assertEquals(1, store.findByPinyin("T9", "yuanyin").size());
+        assertFalse(store.find("T9", "98269465").stream()
+                .anyMatch(e -> "原因".equals(e.text)));
     }
 
     @Test public void restoresOriginalT9DigitsAfterSeveralSyllablePicks() {
