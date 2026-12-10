@@ -344,6 +344,8 @@ public class InputKernelTest {
         // repeated-candidate ranking lane and must outrank the manually learned phrase.
         decoder.putNumSentence("", "54244",
                 r("屐齿", "ji'chi", 5), r("鸡翅", "ji'chi", 5));
+        kernel.onKey(SimeKey.clear());
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
         int chickenWingsIndex = -1;
         for (int i = 0; i < candidates().size(); i++) {
             if ("鸡翅".equals(candidates().get(i).text)) chickenWingsIndex = i;
