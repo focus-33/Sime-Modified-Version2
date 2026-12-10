@@ -1086,19 +1086,20 @@ public class InputKernel {
         decoder.onUserCommit(text);
         final List<Runnable> actions = new ArrayList<>(pendingLearningActions);
         pendingLearningActions.clear();
-        // Candidate selection itself is the explicit learning signal. Persist it on
-        // the engine thread before dispatching the host commit, rather than making
-        // learning depend on an InputConnection callback that may be absent/rejected
-        // when the IME window or host editor is changing lifecycle state.
+        // Apply learning to in-memory stores before dispatching the commit, but queue
+        // crash-safe file writes on a dedicated worker so candidate decoding is not
+        // blocked by fsync/rename operations on the engine thread.
         if (!actions.isEmpty()) {
             LearningDiagnostics.record("learning_transaction_started");
-            for (Runnable action : actions) {
-                try {
-                    action.run();
-                } catch (RuntimeException e) {
-                    LearningDiagnostics.error("learning_action_failed", e);
+            com.shiyu.sime.ime.engine.LearningFileIO.runWithDeferredWrites(() -> {
+                for (Runnable action : actions) {
+                    try {
+                        action.run();
+                    } catch (RuntimeException e) {
+                        LearningDiagnostics.error("learning_action_failed", e);
+                    }
                 }
-            }
+            });
             decoder.flushUserSentence();
             LearningDiagnostics.record("learning_transaction_completed");
             clearDecodeCache();
