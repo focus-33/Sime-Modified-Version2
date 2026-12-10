@@ -1637,6 +1637,8 @@ void Sime::Process(std::vector<Node>& net,
             const auto build_begin = trace ? TraceClock::now() : TraceClock::time_point{};
             for (const auto& word : column.es) {
                 if (trace) ++visited_edges;
+                // Sampling avoids perturbing the hot loop with several clock reads per edge.
+                const bool sample_edge = trace && ((visited_edges & 63u) == 1u);
                 if (word.user >= 0) {
                     if (trace) {
                         ++user_edges;  // [PD-V31] never competes for the per-span NodeSize slots
@@ -1654,33 +1656,33 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 Scorer::Pos cur_pos = value.pos;
                 Scorer::Pos next_pos{};
-                const auto score_begin = trace ? TraceClock::now() : TraceClock::time_point{};
+                const auto score_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
                 float_t step = scorer_.ScoreMove(cur_pos, word.id, next_pos);
-                if (trace) {
-                    score_move_ms += trace_ms(score_begin, TraceClock::now());
-                    ++score_move_calls;
+                if (trace) ++score_move_calls;
+                if (sample_edge) {
+                    score_move_ms += trace_ms(score_begin, TraceClock::now()) * 64.0;
                 }
-                const auto back_begin = trace ? TraceClock::now() : TraceClock::time_point{};
+                const auto back_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
                 scorer_.Back(next_pos);
-                if (trace) scorer_back_ms += trace_ms(back_begin, TraceClock::now());
+                if (sample_edge) scorer_back_ms += trace_ms(back_begin, TraceClock::now()) * 64.0;
                 cur_pos = next_pos;
 
                 float_t user_adjust = 0.0;
                 if (user_sentence_enabled_) {
-                    const auto adjust_begin = trace ? TraceClock::now() : TraceClock::time_point{};
+                    const auto adjust_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
                     user_adjust = user_sentence_.CostAdjustment(
                         value.backtrace_token, word.id, step);
-                    if (trace) {
-                        user_adjust_ms += trace_ms(adjust_begin, TraceClock::now());
-                        ++user_adjust_calls;
+                    if (trace) ++user_adjust_calls;
+                    if (sample_edge) {
+                        user_adjust_ms += trace_ms(adjust_begin, TraceClock::now()) * 64.0;
                     }
                 }
                 const float_t next_cost =
                     value.score + step + word.penalty + user_adjust;
-                const auto push_begin = trace ? TraceClock::now() : TraceClock::time_point{};
+                const auto push_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
                 by_span[word.end - col].emplace_back(
                     next_cost, word.end, cur_pos, &value, word.id, word.pieces);
-                if (trace) group_push_ms += trace_ms(push_begin, TraceClock::now());
+                if (sample_edge) group_push_ms += trace_ms(push_begin, TraceClock::now()) * 64.0;
                 if (trace) ++candidate_states;
             }
             if (trace) candidate_build_ms += trace_ms(build_begin, TraceClock::now());
@@ -1719,7 +1721,7 @@ void Sime::Process(std::vector<Node>& net,
     if (trace) {
         __android_log_print(
             ANDROID_LOG_INFO, "SimeProcessPerf",
-            "states=%zu edges=%zu scoreCalls=%zu scoreMoveMs=%.3f "
+            "states=%zu edges=%zu scoreCalls=%zu sample=1/64 scoreMoveMs=%.3f "
             "backMs=%.3f adjustCalls=%zu adjustMs=%.3f groupPushMs=%.3f "
             "candidateBuildMs=%.3f candidates=%zu sortCalls=%zu sortMs=%.3f "
             "inserted=%zu insertMs=%.3f userEdges=%zu userInsertMs=%.3f "
