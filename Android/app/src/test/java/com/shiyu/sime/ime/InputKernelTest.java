@@ -387,6 +387,29 @@ public class InputKernelTest {
     }
 
     @Test
+    public void sharesOneT9SegmentationLookupBetweenProbeAndCandidateStrip()
+            throws Exception {
+        File file = File.createTempFile("sime-t9-segmentation-cache", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        // Any learned entry enables the speculative first-syllable probe.
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        for (char digit : "54244".toCharArray()) {
+            kernel.onKey(SimeKey.digit(digit));
+        }
+
+        assertEquals("each non-empty T9 buffer should request segmentation once; "
+                + "the probe and candidate strip must share the result",
+                5, decoder.t9PinyinCalls);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void learnedT9WordIsAvailableBeforeManuallyPickingItsFirstSyllable()
             throws Exception {
         File file = File.createTempFile("sime-t9-word-exact", ".txt");
