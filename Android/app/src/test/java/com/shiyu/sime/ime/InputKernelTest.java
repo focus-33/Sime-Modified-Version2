@@ -38,6 +38,21 @@ public class InputKernelTest {
         int getTokensCalls = 0;
         final List<int[]> learnedContexts = new ArrayList<>();
         final List<int[]> learnedTokens = new ArrayList<>();
+        String[] userWordTexts = new String[0];
+        String[] userWordPieces = new String[0];
+        float[] userWordEvidence = new float[0];
+        float[] userWordNegative = new float[0];
+        int setUserWordsCalls = 0;
+
+        @Override
+        public void setUserWords(String[] texts, String[] pieces,
+                float[] evidence, float[] negative) {
+            userWordTexts = texts.clone();
+            userWordPieces = pieces.clone();
+            userWordEvidence = evidence.clone();
+            userWordNegative = negative.clone();
+            setUserWordsCalls++;
+        }
 
         @Override
         public void learnUserSentence(int[] context, int[] tokens) {
@@ -1109,6 +1124,41 @@ public class InputKernelTest {
         assertEquals(5, candidates().get(0).consumed);
     }
 
+
+    @Test
+    public void personalDictionarySnapshotIsPushedToDecoderAndEmptySnapshotClearsIt() {
+        kernel.setPersonalDictionary(Arrays.asList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("人工智能", "rengongzhineng"),
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("旧短语", "")));
+
+        assertEquals(1, decoder.userWordTexts.length);
+        assertEquals("人工智能", decoder.userWordTexts[0]);
+        assertEquals("ren'gong'zhi'neng", decoder.userWordPieces[0]);
+        assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
+        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
+
+        kernel.setPersonalDictionary(Collections.emptyList());
+        assertEquals(0, decoder.userWordTexts.length);
+        assertEquals(0, decoder.userWordPieces.length);
+        assertEquals(0, decoder.userWordEvidence.length);
+        assertEquals(0, decoder.userWordNegative.length);
+        assertEquals(2, decoder.setUserWordsCalls);
+    }
+
+    @Test
+    public void engineReadyPushesTheLatestPersonalDictionarySnapshotAgain() {
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("旧词条", "jiuchi")));
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+
+        kernel.onEngineReady();
+
+        assertEquals(3, decoder.setUserWordsCalls);
+        assertEquals(1, decoder.userWordTexts.length);
+        assertEquals("屐齿", decoder.userWordTexts[0]);
+        assertEquals("ji'chi", decoder.userWordPieces[0]);
+    }
 
     // [PD-V10]
     @Test
