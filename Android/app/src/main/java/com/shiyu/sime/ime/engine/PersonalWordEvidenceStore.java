@@ -91,6 +91,7 @@ public final class PersonalWordEvidenceStore {
     }
 
     public synchronized void clear() {
+        LearningFileIO.flushPendingWrites();
         entries.clear();
         if (file != null && file.exists()) {
             //noinspection ResultOfMethodCallIgnored
