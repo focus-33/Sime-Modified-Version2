@@ -2409,21 +2409,12 @@ public class InputKernel {
         return result;
     }
 
-    /** True when the current composition contains a selected segment without a native word ID. */
-    private boolean hasUnindexedSelection() {
-        for (int[] ids : selectionTokenIds) {
-            if (ids == null || ids.length == 0) return true;
-        }
-        return false;
-    }
-
-    /** Queue the exact input code and chosen pinyin for the successful commit callback. */
+    /** Queue the exact input code and chosen pinyin for the successful commit callback.
+     * This exact-match memory complements native LM learning: even native-indexed words
+     * must be recoverable after repeated explicit selections, regardless of their LM rank.
+     */
     private void learnCompletedSentence(String text) {
         if (privateField || learnedSentenceStore == null || state.selections.isEmpty()) return;
-        if (!hasUnindexedSelection()) {
-            LearningDiagnostics.record("java_sentence_skipped_all_native_indexed");
-            return;
-        }
         String code = LearnedSentenceStore.originalInputCode(state);
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
