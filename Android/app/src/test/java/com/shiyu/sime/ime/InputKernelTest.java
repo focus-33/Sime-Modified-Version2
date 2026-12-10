@@ -1288,10 +1288,17 @@ public class InputKernelTest {
         PersonalCombinationMemory memory = new PersonalCombinationMemory(file);
         kernel.setChineseLayout(ChineseLayout.QWERTY);
         kernel.setPersonalCombinationMemory(memory);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
         String pinyin = "ji'chi'de'huo'che";
+        LearnedSentenceStore learned = new LearnedSentenceStore(
+                new File(file.getParentFile(), "learned_sentences.txt"));
+        learned.learn("QWERTY_SIMPLIFIED", "jichidehuoche", pinyin, "屐齿的火车");
+        kernel.setLearnedSentenceStore(learned);
+        // The incorrect phrase was already learned on an earlier mistaken selection.
+        // It no longer carries native personal-word provenance, so correction must
+        // identify the personal word by its text + reading within the phrase.
         decoder.putSentence("jichidehuoche",
-                new DecodeResult("屐齿的火车", pinyin, 13, new int[0],
-                        -1.0f, 0, 0f, true),
                 new DecodeResult("疾驰的火车", pinyin, 13, new int[0],
                         -2.0f, 0, 0f, false));
 
