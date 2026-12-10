@@ -2066,15 +2066,15 @@ public class InputKernel {
             out = corrected;
         }
         // Repeated explicit choices override model scores for this exact T9 code.
-        // Move only the learned candidate; preserve the order of all other entries.
+        // Swap with the original first candidate so it is not permanently pushed
+        // into position two; all untouched candidates retain their positions.
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
             String forced = repeatedCandidateMemory.forcedFirst(typedCode);
-            if (forced != null) {
+            if (forced != null && !forced.equals(out.get(0).text)) {
                 for (int i = 1; i < out.size(); i++) {
                     if (forced.equals(out.get(i).text)) {
-                        DecodeResult promoted = out.remove(i);
-                        out.add(0, promoted);
+                        Collections.swap(out, 0, i);
                         break;
                     }
                 }
@@ -2790,8 +2790,10 @@ public class InputKernel {
                     || alternative.consumed < selected.consumed
                     || alternative.units == null) continue;
             String alternativePinyin = normalizeCombinationPinyin(alternative.units);
-            if (!(alternativePinyin.equals(selectedPinyin)
-                    || alternativePinyin.startsWith(selectedPinyin + "'"))) continue;
+            // Reject only a personal-word edge that extends the selected
+            // phrase. An alternative with identical pinyin is a peer candidate
+            // (e.g. 疾驰 vs 屐齿), not a longer rejected combination.
+            if (!alternativePinyin.startsWith(selectedPinyin + "'")) continue;
             for (QuickPhraseStore.Entry entry : personalDictionary) {
                 if (entry == null || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
