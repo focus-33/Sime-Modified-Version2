@@ -1681,27 +1681,31 @@ void Sime::Process(std::vector<Node>& net,
                     cur_pos = cached->second.pos;
                     if (trace) ++score_cache_hits;
                 } else {
+                    // Sample actual cache misses, not edge visits: cache hits
+                    // do not execute these functions and must not skew estimates.
+                    const bool sample_transition =
+                        trace && ((score_move_calls & 63u) == 0u);
                     Scorer::Pos next_pos{};
-                    const auto score_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                    const auto score_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
                     step = scorer_.ScoreMove(value.pos, word.id, next_pos);
                     if (trace) {
                         ++score_move_calls;
                         ++score_cache_misses;
                     }
-                    if (sample_edge) {
+                    if (sample_transition) {
                         score_move_ms += trace_ms(score_begin, TraceClock::now()) * 64.0;
                     }
-                    const auto back_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                    const auto back_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
                     scorer_.Back(next_pos);
-                    if (sample_edge) scorer_back_ms += trace_ms(back_begin, TraceClock::now()) * 64.0;
+                    if (sample_transition) scorer_back_ms += trace_ms(back_begin, TraceClock::now()) * 64.0;
                     cur_pos = next_pos;
 
                     if (user_sentence_enabled_) {
-                        const auto adjust_begin = sample_edge ? TraceClock::now() : TraceClock::time_point{};
+                        const auto adjust_begin = sample_transition ? TraceClock::now() : TraceClock::time_point{};
                         user_adjust = user_sentence_.CostAdjustment(
                             value.backtrace_token, word.id, step);
                         if (trace) ++user_adjust_calls;
-                        if (sample_edge) {
+                        if (sample_transition) {
                             user_adjust_ms += trace_ms(adjust_begin, TraceClock::now()) * 64.0;
                         }
                     }
