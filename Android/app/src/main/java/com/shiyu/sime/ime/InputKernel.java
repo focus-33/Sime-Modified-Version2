@@ -857,6 +857,8 @@ public class InputKernel {
     private final List<PendingContextChoice> pendingContextChoices = new ArrayList<>();
     /** Learning writes collected during the current explicit candidate selection. */
     private final List<Runnable> pendingLearningActions = new ArrayList<>();
+    /** Learning-action boundary for each provisional HANZI_PICK, enabling exact undo. */
+    private final List<Integer> candidateLearningCheckpoints = new ArrayList<>();
 
     // ===== Coalescing of rapid typing =====
     /**
@@ -1359,6 +1361,7 @@ public class InputKernel {
             // An action-level undo is always preferred to raw byte delete.
             state.cancel();
             if (top.type == InputAction.Type.HANZI_PICK) {
+                rollbackLastCandidateLearning();
                 removeLastPendingContextChoice();
                 if (!selectionTokenIds.isEmpty()) {
                     selectionTokenIds.remove(selectionTokenIds.size() - 1);
@@ -1378,6 +1381,7 @@ public class InputKernel {
         } else if (!state.selections.isEmpty()) {
             // Degenerate fallback: pop a selection.
             state.selections.remove(state.selections.size() - 1);
+            rollbackLastCandidateLearning();
             removeLastPendingContextChoice();
             if (!selectionTokenIds.isEmpty()) {
                 selectionTokenIds.remove(selectionTokenIds.size() - 1);
@@ -1541,16 +1545,26 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        // A candidate tap is provisional until the entire composition is committed.
+        // Remember the action boundary so backspace can discard every learning write
+        // associated with this selection, without touching earlier confirmed segments.
+        candidateLearningCheckpoints.add(pendingLearningActions.size());
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null) {
-            String code = currentUndecidedInputCode();
-            if (repeatedCandidateMemory.recordSelection(code, c.text)) {
-                LearningDiagnostics.record("candidate_selection_boost_updated");
-                clearDecodeCache();
-            }
+            final String code = currentUndecidedInputCode();
+            final String selectedText = c.text;
+            pendingLearningActions.add(() -> {
+                if (repeatedCandidateMemory.recordSelection(code, selectedText)) {
+                    LearningDiagnostics.record("candidate_selection_boost_updated");
+                    clearDecodeCache();
+                }
+            });
         }
-        learnRejectedPersonalCombinations(c);
-        learnPersonalWordEvidence(c);
+        final List<DecodeResult> alternatives = new ArrayList<>(candidates);
+        final String rejectedInputCode = currentUndecidedInputCode();
+        pendingLearningActions.add(() -> learnRejectedPersonalCombinations(
+                c, alternatives, rejectedInputCode));
+        pendingLearningActions.add(() -> learnPersonalWordEvidence(c));
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -2779,16 +2793,16 @@ public class InputKernel {
      * prefix can correct a longer sentence (e.g. selecting 疾驰 rejects 屐齿的火车), but a
      * single-character choice is deliberately too weak to create a rejection.
      */
-    private void learnRejectedPersonalCombinations(DecodeResult selected) {
+    private void learnRejectedPersonalCombinations(DecodeResult selected,
+            List<DecodeResult> alternatives, String inputCode) {
         if (privateField || personalCombinationMemory == null || selected == null
                 || selected.text == null || selected.units == null
                 || selected.text.codePointCount(0, selected.text.length()) < 2) return;
         String selectedPinyin = normalizeCombinationPinyin(selected.units);
         if (selectedPinyin.isEmpty() || countSyllables(selectedPinyin) < 2) return;
-        String inputCode = currentUndecidedInputCode();
-        if (inputCode.isEmpty()) return;
+        if (inputCode == null || inputCode.isEmpty()) return;
         boolean changed = false;
-        for (DecodeResult alternative : candidates) {
+        for (DecodeResult alternative : alternatives) {
             if (alternative == null
                     || alternative.text == null || alternative.text.isEmpty()
                     || alternative.text.equals(selected.text)
@@ -2816,6 +2830,16 @@ public class InputKernel {
         if (changed) {
             LearningDiagnostics.record("personal_word_combination_rejected");
             clearDecodeCache();
+        }
+    }
+
+    /** Discard learning writes belonging to the most recently undone candidate pick. */
+    private void rollbackLastCandidateLearning() {
+        if (candidateLearningCheckpoints.isEmpty()) return;
+        int checkpoint = candidateLearningCheckpoints.remove(
+                candidateLearningCheckpoints.size() - 1);
+        while (pendingLearningActions.size() > checkpoint) {
+            pendingLearningActions.remove(pendingLearningActions.size() - 1);
         }
     }
 
@@ -2867,9 +2891,16 @@ public class InputKernel {
             code = compact;
         }
         if (code.isEmpty()) return;
-
-        learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, tradTextOf(candidate));
-        LearningDiagnostics.record("selected_word_learning_saved");
+        final String savedCode = code;
+        final String savedPinyin = pinyin;
+        final String savedText = tradTextOf(candidate);
+        final String layout = learnedLayoutId();
+        pendingLearningActions.add(() -> {
+            if (learnedSentenceStore != null) {
+                learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
+                LearningDiagnostics.record("selected_word_learning_saved");
+            }
+        });
     }
 
     /**
@@ -2894,6 +2925,7 @@ public class InputKernel {
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
+        candidateLearningCheckpoints.clear();
         pinyinAlts = Collections.emptyList();
         topUnits = "";
         inPunctuationPicker = false;
@@ -2955,6 +2987,7 @@ public class InputKernel {
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
+        candidateLearningCheckpoints.clear();
         candidates = Collections.emptyList();
         pinyinAlts = Collections.emptyList();
         topUnits = "";
