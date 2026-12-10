@@ -2659,7 +2659,7 @@ public class InputKernel {
         if (inputCode.isEmpty()) return;
         boolean changed = false;
         for (DecodeResult alternative : candidates) {
-            if (alternative == null || !alternative.containsPersonalWord
+            if (alternative == null
                     || alternative.text == null || alternative.text.isEmpty()
                     || alternative.text.equals(selected.text)
                     || alternative.consumed < selected.consumed
