@@ -1777,6 +1777,13 @@ public class InputKernel {
         String digits = (digitStart < len)
                 ? state.buffer.substring(digitStart, len)
                 : "";
+        // Share one native segmentation result between the speculative fallback probe
+        // and the visible pinyin-alternative strip. Calling JNI twice for the same
+        // unchanged digit buffer added avoidable work to every T9 keystroke.
+        String[] t9SyllableAlternatives =
+                chineseLayout == ChineseLayout.T9 && !digits.isEmpty()
+                        ? decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS)
+                        : new String[0];
 
         String start = bufferLetters;
         int startStripped = 0;
@@ -1821,7 +1828,8 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !digits.isEmpty()
                 && !privateField && learnedSentenceStore != null
                 && !learnedSentenceStore.entries().isEmpty()) {
-            raw = probeT9FirstSyllableAlternatives(digits, consumedInput, raw);
+            raw = probeT9FirstSyllableAlternatives(
+                    digits, consumedInput, raw, t9SyllableAlternatives);
         }
 
         // Previously confirmed sentences are collected as fallback candidates. They are
@@ -2105,7 +2113,7 @@ public class InputKernel {
         if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             pinyinAlts = computePinyinAltsFromRaw(
                     raw, countSyllables(start), digits.length(), digits,
-                    decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS));
+                    t9SyllableAlternatives);
         } else {
             pinyinAlts = Collections.emptyList();
         }
@@ -2119,7 +2127,7 @@ public class InputKernel {
      * it is then normalized to the exact current buffer length for safe selection.
      */
     private DecodeResult[] probeT9FirstSyllableAlternatives(String digits, int consumedInput,
-            DecodeResult[] existing) {
+            DecodeResult[] existing, String[] alternatives) {
         if (digits == null || digits.isEmpty()) return existing;
         boolean hasComplete = false;
         if (existing != null) {
@@ -2133,7 +2141,6 @@ public class InputKernel {
         }
         if (hasComplete) return existing;
 
-        String[] alternatives = decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS);
         if (alternatives == null || alternatives.length == 0) return existing;
         List<DecodeResult> expanded = new ArrayList<>();
         if (existing != null) Collections.addAll(expanded, existing);
