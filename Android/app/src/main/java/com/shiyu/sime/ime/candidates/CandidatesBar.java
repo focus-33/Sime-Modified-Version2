@@ -1074,25 +1074,6 @@ public class CandidatesBar extends FrameLayout {
         }
     }
 
-    /** Indices of candidate cells fully inside the current strip viewport. */
-    public int[] getVisibleCandidateIndices() {
-        if (candidateScroll == null || candidateContainer == null) return new int[0];
-        int scrollLeft = candidateScroll.getScrollX();
-        int scrollRight = scrollLeft + candidateScroll.getWidth();
-        if (scrollRight <= scrollLeft) return new int[0];
-        java.util.ArrayList<Integer> visible = new java.util.ArrayList<>();
-        for (int i = 0; i < candidatePool.size(); i++) {
-            TextView tv = candidatePool.get(i);
-            if (tv.getVisibility() != VISIBLE) continue;
-            if (tv.getLeft() >= scrollLeft && tv.getRight() <= scrollRight) {
-                visible.add(i);
-            }
-        }
-        int[] result = new int[visible.size()];
-        for (int i = 0; i < visible.size(); i++) result[i] = visible.get(i);
-        return result;
-    }
-
     public int getVisibleCandidateCount() {
         if (candidateScroll == null || candidateContainer == null) return 0;
         int scrollWidth = candidateScroll.getWidth();

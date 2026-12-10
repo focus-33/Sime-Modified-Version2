@@ -802,19 +802,12 @@ public class InputKernel {
 
     /** Unified candidate pick — routes by mode on the engine thread. */
     public void onCandidatePick(int index) {
-        onCandidatePick(index, new int[0]);
-    }
-
-    /** Candidate indices fully visible in the strip at the instant of the tap. */
-    public void onCandidatePick(int index, int[] visibleCandidateIndices) {
-        final int[] visible = visibleCandidateIndices == null
-                ? new int[0] : visibleCandidateIndices.clone();
         engineRunner.post(() -> {
             flushStaleDecode();
             if (mode == KeyboardMode.ENGLISH) {
                 onEnglishCompletionPickInternal(index);
             } else {
-                onHanziCandidatePickInternal(index, visible);
+                onHanziCandidatePickInternal(index);
             }
         });
     }
@@ -1227,7 +1220,7 @@ public class InputKernel {
             return;
         }
         if (!candidates.isEmpty()) {
-            onHanziCandidatePickInternal(0, new int[] {0});
+            onHanziCandidatePickInternal(0);
         }
     }
 
@@ -1506,7 +1499,7 @@ public class InputKernel {
         publish();
     }
 
-    private void onHanziCandidatePickInternal(int index, int[] visibleCandidateIndices) {
+    private void onHanziCandidatePickInternal(int index) {
         if (index < 0 || index >= candidates.size()) return;
         if (state.predicting) {
             onPredictionPickInternal(index);
@@ -1514,7 +1507,7 @@ public class InputKernel {
         }
         DecodeResult c = candidates.get(index);
         learnRejectedPersonalCombinations(c);
-        learnPersonalWordEvidence(c, visibleCandidateIndices);
+        learnPersonalWordEvidence(c);
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -2692,66 +2685,21 @@ public class InputKernel {
 
 
     /**
-     * Update personal-word evidence only from an explicit choice. A visible
-     * personal candidate that loses to a different candidate with the exact
-     * same reading and consumed span receives weak negative evidence; a
-     * selected candidate containing the entry receives positive evidence.
+     * A personal dictionary entry receives positive evidence only when the
+     * user explicitly chooses a candidate containing that entry. Choosing a
+     * different word is context-dependent and must never globally penalize it.
      */
-    private void learnPersonalWordEvidence(DecodeResult selected, int[] visibleCandidateIndices) {
+    private void learnPersonalWordEvidence(DecodeResult selected) {
         if (privateField || personalWordEvidenceStore == null || selected == null
                 || personalDictionary.isEmpty()) return;
-        java.util.Set<String> positive = new java.util.HashSet<>();
-        java.util.Set<String> negative = new java.util.HashSet<>();
+        boolean changed = false;
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry == null || entry.text == null || entry.text.isEmpty()
                     || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
             String pinyin = segmentPersonalPinyin(entry.pinyin);
-            String key = entry.pinyin + "\u0001" + entry.text;
             if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
                     selected.text, selected.units, entry.text, pinyin)) {
-                positive.add(key);
-            }
-        }
-        String selectedReading = selected.units == null ? ""
-                : selected.units.toLowerCase(java.util.Locale.ROOT)
-                        .replace("'", "").replace(" ", "");
-        for (int visibleIndex : visibleCandidateIndices) {
-            if (visibleIndex < 0 || visibleIndex >= candidates.size()) continue;
-            DecodeResult alternative = candidates.get(visibleIndex);
-            if (alternative == null || alternative == selected
-                    || !alternative.containsPersonalWord
-                    || alternative.consumed != selected.consumed
-                    || selectedReading.isEmpty()
-                    || alternative.units == null
-                    || !selectedReading.equals(alternative.units.toLowerCase(
-                            java.util.Locale.ROOT).replace("'", "").replace(" ", ""))) {
-                continue;
-            }
-            for (QuickPhraseStore.Entry entry : personalDictionary) {
-                if (entry == null || entry.text == null || entry.text.isEmpty()
-                        || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
-                String pinyin = segmentPersonalPinyin(entry.pinyin);
-                String key = entry.pinyin + "\u0001" + entry.text;
-                if (positive.contains(key)) continue;
-                if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
-                        alternative.text, alternative.units, entry.text, pinyin)
-                        && !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
-                                selected.text, selected.units, entry.text, pinyin)) {
-                    negative.add(key);
-                }
-            }
-        }
-        boolean changed = false;
-        for (QuickPhraseStore.Entry entry : personalDictionary) {
-            if (entry == null || entry.text == null || entry.pinyin == null) continue;
-            String key = entry.pinyin + "\u0001" + entry.text;
-            if (positive.contains(key)) {
-                personalWordEvidenceStore.recordPositive(entry.text,
-                        segmentPersonalPinyin(entry.pinyin));
-                changed = true;
-            } else if (negative.contains(key)) {
-                personalWordEvidenceStore.recordNegative(entry.text,
-                        segmentPersonalPinyin(entry.pinyin));
+                personalWordEvidenceStore.recordPositive(entry.text, pinyin);
                 changed = true;
             }
         }

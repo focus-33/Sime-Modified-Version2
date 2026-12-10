@@ -1179,7 +1179,7 @@ public class InputKernelTest {
 
 
     @Test
-    public void visiblePersonalAlternativeLearnsNegativeAndExplicitPickLearnsPositive()
+    public void choosingAnotherCandidateDoesNotGloballyPenalizePersonalWord()
             throws Exception {
         File file = File.createTempFile("sime-personal-evidence-kernel", ".txt");
         //noinspection ResultOfMethodCallIgnored
@@ -1198,14 +1198,14 @@ public class InputKernelTest {
         assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
         assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
 
-        kernel.onCandidatePick(1, new int[] {0, 1}); // both alternatives were fully visible
+        kernel.onCandidatePick(1); // choosing 疾驰 must not penalize 屐齿 globally
         assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
-        assertEquals(0.25f, decoder.userWordNegative[0], 0.0f);
+        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
 
         for (char digit : "54244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
         kernel.onCandidatePick(0); // explicitly choose 屐齿
         assertEquals(3.0f, decoder.userWordEvidence[0], 0.0f);
-        assertEquals(0.25f, decoder.userWordNegative[0], 0.0f);
+        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
 
         //noinspection ResultOfMethodCallIgnored
         file.delete();

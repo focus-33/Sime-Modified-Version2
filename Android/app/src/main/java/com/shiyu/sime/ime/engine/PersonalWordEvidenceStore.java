@@ -110,8 +110,9 @@ public final class PersonalWordEvidenceStore {
                 String text = decode(parts[1]);
                 if (pinyin.isEmpty() || text.isEmpty()) continue;
                 float evidence = parse(parts[2], INITIAL_EVIDENCE);
-                float negative = Math.max(0f, Math.min(MAX_NEGATIVE,
-                        parse(parts[3], INITIAL_NEGATIVE)));
+                // Older builds persisted global negative evidence. Ignore it: a
+                // choice in one context must not suppress this word everywhere.
+                float negative = INITIAL_NEGATIVE;
                 entries.put(key(text, pinyin),
                         new Entry(text, pinyin, Math.max(0f, evidence), negative));
             }
