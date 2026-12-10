@@ -76,6 +76,9 @@ public class SimeEngine {
     private static native String nativeVocabSignature();
     private static native void nativeSetUserSentenceEnabled(boolean enabled);
     private static native void nativeLearnUserSentence(int[] context, int[] tokens);
+    // Personal dictionary snapshot consumed by the native decoder.
+    private static native void nativeSetUserWords(
+            String[] texts, String[] pieces, float[] evidence, float[] negative);
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
@@ -96,6 +99,16 @@ public class SimeEngine {
 
     public boolean isReady() {
         return ready;
+    }
+
+    /** Replace the native decoder's personal-word snapshot. */
+    public void setUserWords(String[] texts, String[] pieces,
+            float[] evidence, float[] negative) {
+        if (!ready || texts == null || pieces == null
+                || evidence == null || negative == null) return;
+        int size = texts.length;
+        if (pieces.length != size || evidence.length != size || negative.length != size) return;
+        nativeSetUserWords(texts, pieces, evidence, negative);
     }
 
     /** Max context tokens the LM can use (n-gram order minus 1). */
