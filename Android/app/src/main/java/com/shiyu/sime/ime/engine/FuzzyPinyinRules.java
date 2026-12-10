@@ -27,7 +27,9 @@ public final class FuzzyPinyinRules {
             new Rule("en_to_eng", "en", "eng", DEFAULT_PENALTY),
             new Rule("eng_to_en", "eng", "en", DEFAULT_PENALTY),
             new Rule("in_to_ing", "in", "ing", DEFAULT_PENALTY),
-            new Rule("ing_to_in", "ing", "in", DEFAULT_PENALTY)
+            new Rule("ing_to_in", "ing", "in", DEFAULT_PENALTY),
+            new Rule("un_to_ong", "un", "ong", DEFAULT_PENALTY),
+            new Rule("ong_to_un", "ong", "un", DEFAULT_PENALTY)
     ));
 
     private FuzzyPinyinRules() {}

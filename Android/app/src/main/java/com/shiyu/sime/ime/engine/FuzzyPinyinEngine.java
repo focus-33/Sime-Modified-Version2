@@ -15,6 +15,29 @@ import java.util.Set;
 public final class FuzzyPinyinEngine {
     public static final int MAX_VARIANTS = 8;
 
+    private static final List<String> SYLLABLES;
+    private static final Set<String> PINYIN_SYLLABLE_KEYS;
+    private static final Set<String> T9_SYLLABLE_KEYS;
+    private static final Map<String, String> T9_KEYS_BY_SYLLABLE;
+
+    static {
+        SYLLABLES = Collections.unmodifiableList(
+                new ArrayList<>(PinyinSyllables.allSyllables()));
+        Set<String> pinyinKeys = new HashSet<>(SYLLABLES);
+        Set<String> t9Keys = new HashSet<>();
+        Map<String, String> t9BySyllable = new java.util.HashMap<>();
+        for (String syllable : SYLLABLES) {
+            String digits = encodeT9(syllable);
+            if (!digits.isEmpty()) {
+                t9Keys.add(digits);
+                t9BySyllable.put(syllable, digits);
+            }
+        }
+        PINYIN_SYLLABLE_KEYS = Collections.unmodifiableSet(pinyinKeys);
+        T9_SYLLABLE_KEYS = Collections.unmodifiableSet(t9Keys);
+        T9_KEYS_BY_SYLLABLE = Collections.unmodifiableMap(t9BySyllable);
+    }
+
     private FuzzyPinyinEngine() {}
 
     /** Generate one-rule variants for a complete full-pinyin string. */
@@ -24,10 +47,20 @@ public final class FuzzyPinyinEngine {
 
     /** Generate one-rule variants for a complete T9 digit string. */
     public static List<FuzzyVariant> expandT9(String digits) {
-        return expand(digits, true);
+        return expand(digits, true, false);
+    }
+
+    /** Native T9 already handles en/eng and in/ing in one lattice pass. */
+    static List<FuzzyVariant> expandT9Fallback(String digits) {
+        return expand(digits, true, true);
     }
 
     private static List<FuzzyVariant> expand(String input, boolean t9) {
+        return expand(input, t9, false);
+    }
+
+    private static List<FuzzyVariant> expand(String input, boolean t9,
+                                             boolean fallbackOnly) {
         if (input == null || input.isEmpty()) return Collections.emptyList();
         LinkedHashMap<String, FuzzyVariant> unique = new LinkedHashMap<>();
         int chunkStart = 0;
@@ -45,10 +78,7 @@ public final class FuzzyPinyinEngine {
     private static void addChunkVariants(String original, String chunk, int offset,
                                          boolean t9,
                                          LinkedHashMap<String, FuzzyVariant> out) {
-        Set<String> syllableKeys = new HashSet<>();
-        for (String syllable : PinyinSyllables.allSyllables()) {
-            syllableKeys.add(key(syllable, t9));
-        }
+        Set<String> syllableKeys = t9 ? T9_SYLLABLE_KEYS : PINYIN_SYLLABLE_KEYS;
         int n = chunk.length();
         boolean[] prefix = new boolean[n + 1];
         boolean[] suffix = new boolean[n + 1];
@@ -81,8 +111,14 @@ public final class FuzzyPinyinEngine {
         // order rather than giving each enabled fuzzy pair a fair chance.
         List<LinkedHashMap<String, FuzzyVariant>> byRule = new ArrayList<>();
         for (FuzzyPinyinRules.Rule rule : FuzzyPinyinRules.all()) {
+            if (fallbackOnly && (rule.id.equals("en_to_eng")
+                    || rule.id.equals("eng_to_en")
+                    || rule.id.equals("in_to_ing")
+                    || rule.id.equals("ing_to_in"))) {
+                continue;
+            }
             LinkedHashMap<String, FuzzyVariant> ruleVariants = new LinkedHashMap<>();
-            for (String sourceSyllable : PinyinSyllables.allSyllables()) {
+            for (String sourceSyllable : SYLLABLES) {
                 if (!sourceSyllable.endsWith(rule.from)) continue;
                 String targetSyllable = sourceSyllable.substring(
                         0, sourceSyllable.length() - rule.from.length()) + rule.to;
@@ -106,7 +142,7 @@ public final class FuzzyPinyinEngine {
                     }
                 }
             }
-            byRule.add(ruleVariants);
+            byRule.add(new ArrayList<>(ruleVariants.entrySet()));
         }
 
         // Round-robin across rule families, but cap distinct query strings,
@@ -122,14 +158,13 @@ public final class FuzzyPinyinEngine {
         }
 
         int maxRounds = 0;
-        for (LinkedHashMap<String, FuzzyVariant> ruleVariants : byRule) {
+        for (List<Map.Entry<String, FuzzyVariant>> ruleVariants : byRule) {
             maxRounds = Math.max(maxRounds, ruleVariants.size());
         }
         for (int round = 0; round < maxRounds; round++) {
-            for (LinkedHashMap<String, FuzzyVariant> ruleVariants : byRule) {
+            for (List<Map.Entry<String, FuzzyVariant>> ruleVariants : byRule) {
                 if (round >= ruleVariants.size()) continue;
-                Map.Entry<String, FuzzyVariant> entry =
-                        new ArrayList<>(ruleVariants.entrySet()).get(round);
+                Map.Entry<String, FuzzyVariant> entry = ruleVariants.get(round);
                 String query = entry.getValue().value;
                 if (!selectedQueries.contains(query)
                         && selectedQueries.size() >= MAX_VARIANTS) {
@@ -145,6 +180,11 @@ public final class FuzzyPinyinEngine {
 
     private static String key(String syllable, boolean t9) {
         if (!t9) return syllable;
+        String digits = T9_KEYS_BY_SYLLABLE.get(syllable);
+        return digits != null ? digits : "";
+    }
+
+    private static String encodeT9(String syllable) {
         StringBuilder out = new StringBuilder(syllable.length());
         for (int i = 0; i < syllable.length(); i++) {
             char c = syllable.charAt(i);
