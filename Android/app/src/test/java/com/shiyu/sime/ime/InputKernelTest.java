@@ -272,6 +272,31 @@ public class InputKernelTest {
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
         assertEquals(1, reloaded.entries().size());
         assertEquals(1, reloaded.entries().get(0).uses);
+
+        // A second independent selection reaches the two-use threshold.
+        kernel.onKey(SimeKey.clear());
+        decoder.putNumSentence("", "54244", r("屐齿", "ji'chi", 6));
+        decoder.putNumSentence("ji", "244", r("屐齿", "ji'chi", 6));
+        decoder.putNumSentence("ji'chi", "", r("屐齿", "ji'chi", 6));
+        decoder.putT9PinyinSyllables("54244", "ji");
+        decoder.putT9PinyinSyllables("244", "chi");
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        kernel.onPinyinAltPick(0);
+        assertTrue(candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
+        kernel.onCandidatePick(0);
+        assertEquals(2, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
+
+        // Remove the decoder result entirely. The third identical T9 input must
+        // recover the word from Java learning memory alone.
+        decoder.numSentenceMap.clear();
+        kernel.onKey(SimeKey.clear());
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        kernel.onPinyinAltPick(0);
+        kernel.onPinyinAltPick(0);
+        assertTrue("third identical input must recall the learned word without dictionary support",
+                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
+
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
