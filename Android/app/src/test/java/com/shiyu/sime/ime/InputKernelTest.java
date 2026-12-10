@@ -301,8 +301,10 @@ public class InputKernelTest {
         assertTrue(remainderIndex >= 0);
         kernel.onCandidatePick(remainderIndex);
 
-        assertEquals("a phrase assembled from ji + chi must become first for full code 54244",
-                "屐齿", preferences.lastSelected("54244"));
+        assertEquals("a phrase assembled after explicit ji + chi picks must not enter direct-code ranking",
+                null, preferences.lastSelected("54244"));
+        assertEquals("syllable-confirmed phrase learning must stay separate from direct T9 choices",
+                0, preferences.selectionScore("54244", "屐齿"));
         assertTrue("the committed prefix word must now be recorded",
                 store.find("T9_SIMPLIFIED", "54244").stream()
                         .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
