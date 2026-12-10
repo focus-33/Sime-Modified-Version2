@@ -377,20 +377,23 @@ public class InputKernel {
         if (digits.length() < 4) return;
         class Word {
             final String text; final String pinyin; final String code;
-            Word(String t, String p, String c) { text = t; pinyin = p; code = c; }
+            final boolean personal;
+            Word(String t, String p, String c, boolean isPersonal) {
+                text = t; pinyin = p; code = c; personal = isPersonal;
+            }
         }
         List<Word> words = new ArrayList<>();
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry.text.codePointCount(0, entry.text.length()) < 2 || entry.pinyin.isEmpty()) continue;
             String code = encodeT9(entry.pinyin);
             if (code.length() >= digits.length() || !digits.endsWith(code)) continue;
-            words.add(new Word(entry.text, segmentPersonalPinyin(entry.pinyin), code));
+            words.add(new Word(entry.text, segmentPersonalPinyin(entry.pinyin), code, true));
         }
         if (!privateField && learnedSentenceStore != null) {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
                     learnedLayoutId(), digits, 2, 3)) {
                 if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
-                words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code));
+                words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code, false));
             }
         }
         for (Word w : words) {
@@ -404,7 +407,8 @@ public class InputKernel {
                 String text = r.text + w.text;
                 if (tuning != null && tuning.isBlocked(text)) continue;
                 String units = w.pinyin.isEmpty() ? r.units : r.units + "'" + w.pinyin;
-                DecodeResult composed = new DecodeResult(text, units, consumedInput);
+                DecodeResult composed = new DecodeResult(text, units, consumedInput,
+                        new int[0], 0f, 0, 0f, w.personal);
                 if (seenKeys.add(candidateKey(composed))) {
                     output.add(composed);
                     return; // one is enough
