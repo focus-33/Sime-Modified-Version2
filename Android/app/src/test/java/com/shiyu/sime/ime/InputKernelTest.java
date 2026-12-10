@@ -312,6 +312,60 @@ public class InputKernelTest {
     }
 
     @Test
+    public void learnedT9WordIsAvailableBeforeManuallyPickingItsFirstSyllable()
+            throws Exception {
+        File file = File.createTempFile("sime-t9-word-exact", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        assertTrue("the exact learned word should not require a manual ji pick",
+                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)
+                        && c.consumed == 5));
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
+    public void learnedT9WordInsideLongSentenceReplacesOnlyItsSyllableSpan()
+            throws Exception {
+        File file = File.createTempFile("sime-t9-word-interior", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        String digits = "9464" + "5426" + "54" + "244" + "946" + "2264" + "824";
+        decoder.putNumSentence("", digits,
+                r("应怜鸡翅印苍苔", "ying'lian'ji'chi'yin'cang'tai", digits.length()));
+        for (char d : digits.toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        DecodeResult learnedSentence = null;
+        for (DecodeResult candidate : candidates()) {
+            if ("应怜屐齿印苍苔".equals(candidate.text)) {
+                learnedSentence = candidate;
+                break;
+            }
+        }
+        assertTrue("the learned word should be composed into the full sentence",
+                learnedSentence != null);
+        assertEquals("the composed candidate must consume the complete input",
+                digits.length(), learnedSentence.consumed);
+        assertEquals("ying'lian'ji'chi'yin'cang'tai", learnedSentence.units);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void learningDoesNotDependOnHostCommitConfirmationCallback() throws Exception {
         File file = File.createTempFile("sime-callback", ".txt");
         //noinspection ResultOfMethodCallIgnored
