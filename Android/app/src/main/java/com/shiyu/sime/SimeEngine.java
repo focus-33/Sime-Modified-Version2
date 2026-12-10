@@ -62,6 +62,9 @@ public class SimeEngine {
     private static native int nativeGetTokens(String prefix, int limit, boolean enOnly);
     private static native String[] nativeT9PinyinSyllables(String digits, int limit);
 
+    // One JNI crossing transfers the complete result batch.
+    private static native DecodeResult[] nativeReadResults();
+
     // Typed accessors for stored results.
     private static native String nativeResultText(int index);
     private static native String nativeResultUnits(int index);
@@ -325,18 +328,9 @@ public class SimeEngine {
 
     /** Read stored results from C++ via typed accessors. */
     private static DecodeResult[] readResults(int count) {
-        DecodeResult[] results = new DecodeResult[count];
-        for (int i = 0; i < count; i++) {
-            results[i] = new DecodeResult(
-                nativeResultText(i),
-                nativeResultUnits(i),
-                nativeResultConsumed(i),
-                nativeResultTokenIds(i),
-                nativeResultScore(i),
-                0, 0f, nativeResultContainsPersonalWord(i)
-            );
-        }
-        return results;
+        if (count <= 0) return new DecodeResult[0];
+        DecodeResult[] results = nativeReadResults();
+        return results != null ? results : new DecodeResult[0];
     }
 
     private void doStart(Context appCtx) {
