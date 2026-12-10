@@ -465,7 +465,7 @@ public final class TunedDecoder implements Decoder {
                 if (out == null) out = in.clone();
                 DecodeResult r = in[i];
                 out[i] = new DecodeResult(r.text, u, r.consumed, r.tokenIds, r.score,
-                        r.fuzzyMatchCount, r.fuzzyPenalty);
+                        r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
             }
         }
         return out == null ? in : out;
