@@ -280,12 +280,14 @@ public class InputKernelTest {
         }
         assertTrue("the tapped syllable run should expose the two-character word",
                 wordIndex >= 0);
+        // The remainder decoder result must be installed before the candidate tap,
+        // because onCandidatePick immediately re-decodes the unconsumed input.
+        decoder.putNumSentence("", "64", r("你", "ni", 2));
         kernel.onCandidatePick(wordIndex);
 
         // The first word is only a provisional prefix selection: it must not
         // be persisted until the remaining syllable is selected and the text commits.
         assertTrue("an uncommitted prefix must not be learned yet", store.entries().isEmpty());
-        decoder.putNumSentence("", "64", r("你", "ni", 2));
         assertTrue("the remaining syllable should still have a candidate",
                 candidates().stream().anyMatch(c -> "你".equals(c.text)));
         int remainderIndex = -1;
