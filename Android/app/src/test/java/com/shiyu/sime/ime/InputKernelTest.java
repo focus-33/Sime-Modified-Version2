@@ -232,6 +232,49 @@ public class InputKernelTest {
     }
 
     @Test
+    public void remembersT9WordSelectedFromManualSyllablesEvenWhenItIsOnlyAPrefix()
+            throws Exception {
+        File file = File.createTempFile("sime-t9-word-learning", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        // 5424464 = ji'chi + ni. 屐齿 is selected as the first word, not the
+        // entire composition; this used to bypass the exact sentence store.
+        decoder.putNumSentence("", "5424464",
+                r("屐齿你", "ji'chi'ni", 8));
+        decoder.putNumSentence("ji", "24464",
+                r("屐齿你", "ji'chi'ni", 8));
+        decoder.putNumSentence("ji'chi", "64", r("屐齿你", "ji'chi'ni", 8));
+        decoder.putNumSentence("ji'chi", "", r("屐齿", "ji'chi", 6));
+        decoder.putT9PinyinSyllables("5424464", "ji");
+        decoder.putT9PinyinSyllables("24464", "chi");
+
+        for (char d : "5424464".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        assertEquals("ji", pinyinAlts().get(0).letters);
+        kernel.onPinyinAltPick(0);
+        assertEquals("chi", pinyinAlts().get(0).letters);
+        kernel.onPinyinAltPick(0);
+
+        int wordIndex = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("屐齿".equals(candidates().get(i).text)) wordIndex = i;
+        }
+        assertTrue("the tapped syllable run should expose the two-character word",
+                wordIndex >= 0);
+        kernel.onCandidatePick(wordIndex);
+
+        assertEquals("a prefix word must be recorded immediately on explicit selection",
+                1, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
+        LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
+        assertEquals(1, reloaded.find("T9_SIMPLIFIED", "54244").get(0).uses);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void learningDoesNotDependOnHostCommitConfirmationCallback() throws Exception {
         File file = File.createTempFile("sime-callback", ".txt");
         //noinspection ResultOfMethodCallIgnored
