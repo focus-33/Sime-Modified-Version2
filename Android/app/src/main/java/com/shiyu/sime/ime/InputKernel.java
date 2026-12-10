@@ -2794,16 +2794,17 @@ public class InputKernel {
                     || alternative.text.equals(selected.text)
                     || alternative.consumed < selected.consumed
                     || alternative.units == null) continue;
-            String alternativePinyin = normalizeCombinationPinyin(alternative.units);
-            // Reject only a personal-word edge that extends the selected
-            // phrase. An alternative with identical pinyin is a peer candidate
-            // (e.g. 疾驰 vs 屐齿), not a longer rejected combination.
-            if (!alternativePinyin.startsWith(selectedPinyin + "'")) continue;
+            normalizeCombinationPinyin(alternative.units); // Validate normalized alternative units.
             for (QuickPhraseStore.Entry entry : personalDictionary) {
                 if (entry == null || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
                 String entryPinyin = segmentPersonalPinyin(entry.pinyin);
-                if (selected.text.contains(entry.text)
+                // A same-code peer (e.g. selecting 疾驰 while 屐齿 is a personal
+                // entry for jichi) must remain available. Reject only when the
+                // selected phrase continues beyond that personal entry, which
+                // is the actual longer-combination correction case.
+                if (!selectedPinyin.startsWith(entryPinyin + "'")
+                        || selected.text.contains(entry.text)
                         || !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
                                 alternative.text, alternative.units, entry.text, entryPinyin)) {
                     continue;
