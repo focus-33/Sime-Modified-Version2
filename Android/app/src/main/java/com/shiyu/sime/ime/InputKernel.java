@@ -271,7 +271,7 @@ public class InputKernel {
             // findByPinyin(compact) is exact and cannot find "ji'chi" while only "ji" is fixed.
             String originalCode = LearnedSentenceStore.originalInputCode(state);
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
-                if (!learnedLayoutId().equals(e.layout) || e.uses < 2
+                if (!learnedLayoutId().equals(e.layout) || e.uses < 1
                         || !originalCode.equals(e.code) || e.text == null
                         || e.text.isEmpty() || e.pinyin == null) continue;
                 String[] learnedSyllables = e.pinyin.toLowerCase(java.util.Locale.ROOT).split("'");
@@ -307,9 +307,9 @@ public class InputKernel {
             if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(entry.text)) continue;
             if (entry.pinyin.equals(compact)) {
-                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, joined, consumedRun));
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, joined, consumedRun, new int[0], 0f, 0, 0f, true));
             } else if (k > 1 && entry.pinyin.equals(run[0])) {
-                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, run[0], consumedFirst));
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, run[0], consumedFirst, new int[0], 0f, 0, 0f, true));
             }
         }
         List<DecodeResult> words = new ArrayList<>();
@@ -1779,7 +1779,8 @@ public class InputKernel {
                         ? encodeT9(entry.pinyin) : entry.pinyin;
                 if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
                 DecodeResult custom = new DecodeResult(entry.text,
-                        segmentPersonalPinyin(entry.pinyin), consumedInput);
+                        segmentPersonalPinyin(entry.pinyin), consumedInput,
+                        new int[0], 0f, 0, 0f, true);
                 if (tuning != null && tuning.isBlocked(custom.text)) continue;
                 if (memoryKeys.add(candidateKey(custom))) personalCandidates.add(custom);
             }
@@ -2036,7 +2037,7 @@ public class InputKernel {
                 if (!seen.add(key)) continue;
                 expanded.add(new DecodeResult(candidate.text, candidate.units, consumedInput,
                         candidate.tokenIds, candidate.score, candidate.fuzzyMatchCount,
-                        candidate.fuzzyPenalty));
+                        candidate.fuzzyPenalty, candidate.containsPersonalWord));
             }
         }
         return expanded.toArray(new DecodeResult[0]);
@@ -2263,7 +2264,8 @@ public class InputKernel {
             if (!ok) continue;
             int consumed = consumedForLetters(letters);
             if (consumed <= 0) continue;
-            DecodeResult r = new DecodeResult(entry.text, segmented, consumed);
+            DecodeResult r = new DecodeResult(entry.text, segmented, consumed,
+                    new int[0], 0f, 0, 0f, true);
             if (seenKeys.add(candidateKey(r))) found.add(r);
         }
         // Longer dictionary words first; equal lengths keep dictionary order.
@@ -2834,7 +2836,7 @@ public class InputKernel {
                 out.add(r);
             } else {
                 out.add(new DecodeResult(trad, r.units, r.consumed, r.tokenIds, r.score,
-                        r.fuzzyMatchCount, r.fuzzyPenalty));
+                        r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
             }
         }
         return out;
