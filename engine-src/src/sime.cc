@@ -1589,7 +1589,7 @@ void Sime::Process(std::vector<Node>& net,
             }
         }
     }
-}}
+}
 
 std::vector<Sime::Link> Sime::Backtrace(
     const State& tail_state,
