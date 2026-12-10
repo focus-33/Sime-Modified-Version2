@@ -8,6 +8,7 @@ import com.shiyu.sime.ime.engine.DecodeResult;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
+import com.shiyu.sime.ime.engine.PersonalCombinationMemory;
 import com.shiyu.sime.ime.keyboard.SimeKey;
 
 import org.junit.Before;
@@ -1277,6 +1278,33 @@ public class InputKernelTest {
 
         assertFalse(candidates().isEmpty());
         assertEquals("人工智能", candidates().get(0).text);
+    }
+
+    @Test
+    public void personalWordCombinationIsRejectedAfterChoosingCorrectPrefix() throws Exception {
+        File file = File.createTempFile("sime-combination", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        PersonalCombinationMemory memory = new PersonalCombinationMemory(file);
+        kernel.setChineseLayout(ChineseLayout.QWERTY);
+        kernel.setPersonalCombinationMemory(memory);
+        String pinyin = "ji'chi'de'huo'che";
+        decoder.putSentence("jichidehuoche",
+                new DecodeResult("屐齿的火车", pinyin, 13, new int[0],
+                        -1.0f, 0, 0f, true),
+                new DecodeResult("疾驰的火车", pinyin, 13, new int[0],
+                        -2.0f, 0, 0f, false));
+
+        for (char c : "jichidehuoche".toCharArray()) kernel.onKey(SimeKey.letter(c));
+        assertTrue(candidates().stream().anyMatch(c -> "屐齿的火车".equals(c.text)));
+        kernel.onCandidatePick(1); // choose 疾驰的火车; reject only the competing personal-word path
+
+        assertTrue(memory.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
+        for (char c : "jichidehuoche".toCharArray()) kernel.onKey(SimeKey.letter(c));
+        assertFalse(candidates().stream().anyMatch(c -> "屐齿的火车".equals(c.text)));
+        assertTrue(candidates().stream().anyMatch(c -> "疾驰的火车".equals(c.text)));
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     @Test
