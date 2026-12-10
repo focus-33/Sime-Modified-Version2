@@ -136,6 +136,22 @@ public final class LearnedSentenceStore {
         return removed;
     }
 
+    /**
+     * Return learned words whose key code occurs inside a longer typed code.
+     * Used by interior-word composition so the decoder does not repeatedly
+     * scan the entire learning database once for every native sentence result.
+     */
+    public synchronized List<Entry> findContainedCodes(String layout, String typedCode) {
+        List<Entry> found = new ArrayList<>();
+        if (empty(layout) || empty(typedCode)) return found;
+        for (Entry entry : entries.values()) {
+            if (!layout.equals(entry.layout) || entry.code == null
+                    || entry.code.length() >= typedCode.length()) continue;
+            if (typedCode.contains(entry.code)) found.add(entry);
+        }
+        return found;
+    }
+
     /** Return exact-code matches, ranked by shared decayed learning confidence. */
     public synchronized List<Entry> find(String layout, String code) {
         List<Entry> found = new ArrayList<>();
