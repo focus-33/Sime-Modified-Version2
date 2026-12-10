@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Crash-recoverable replacement for small UTF-8 learning stores.
@@ -11,6 +13,25 @@ import java.nio.charset.StandardCharsets;
  */
 public final class LearningFileIO {
     private LearningFileIO() {}
+
+    private static final ThreadLocal<Boolean> DEFER_WRITES =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "Sime-Learning-IO");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** Run in-memory learning updates immediately while queueing their disk writes. */
+    public static void runWithDeferredWrites(Runnable task) {
+        boolean previous = DEFER_WRITES.get();
+        DEFER_WRITES.set(Boolean.TRUE);
+        try {
+            task.run();
+        } finally {
+            DEFER_WRITES.set(previous);
+        }
+    }
 
     public static synchronized void recover(File file) {
         if (file == null) return;
@@ -33,6 +54,21 @@ public final class LearningFileIO {
     }
 
     public static synchronized boolean writeAtomically(File file, String content) {
+        if (file == null || content == null) return false;
+        if (Boolean.TRUE.equals(DEFER_WRITES.get())) {
+            final File target = file;
+            final String snapshot = content;
+            try {
+                WRITER.execute(() -> writeAtomicallyNow(target, snapshot));
+                return true;
+            } catch (RuntimeException rejected) {
+                return false;
+            }
+        }
+        return writeAtomicallyNow(file, content);
+    }
+
+    private static synchronized boolean writeAtomicallyNow(File file, String content) {
         if (file == null || content == null) return false;
         File parent = file.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) return false;
