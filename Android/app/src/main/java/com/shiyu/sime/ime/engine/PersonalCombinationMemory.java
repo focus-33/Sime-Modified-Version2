@@ -128,7 +128,7 @@ public final class PersonalCombinationMemory {
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                String[] fields = line.split("\\t", -1);
+                String[] fields = line.split("\t", -1);
                 if (fields.length != 6 || !"R".equals(fields[0])) continue;
                 try {
                     String code = dec(fields[1]);
@@ -156,9 +156,9 @@ public final class PersonalCombinationMemory {
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
                 new FileOutputStream(temp), StandardCharsets.UTF_8))) {
             for (Entry entry : entries.values()) {
-                writer.write("R\\t" + enc(entry.code) + "\\t" + enc(entry.pinyin)
-                        + "\\t" + enc(entry.text) + "\\t" + entry.uses
-                        + "\\t" + entry.updatedAt);
+                writer.write("R\t" + enc(entry.code) + "\t" + enc(entry.pinyin)
+                        + "\t" + enc(entry.text) + "\t" + entry.uses
+                        + "\t" + entry.updatedAt);
                 writer.newLine();
             }
         } catch (IOException ignored) {
