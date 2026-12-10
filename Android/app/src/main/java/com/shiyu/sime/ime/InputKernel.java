@@ -391,7 +391,7 @@ public class InputKernel {
         }
         if (!privateField && learnedSentenceStore != null) {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
-                    learnedLayoutId(), digits, 2, 3)) {
+                    learnedLayoutId(), digits, 1, 3)) {
                 if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
                 words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code, false));
             }
@@ -1752,7 +1752,7 @@ public class InputKernel {
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
             // Only entries whose reading agrees with syllables already fixed are used.
             for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
-                    layoutId, typedCode.toLowerCase(), 2, 3)) {
+                    layoutId, typedCode.toLowerCase(), 1, 3)) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 // [PD-V30] a single remembered character (e.g. a trained "字") must not jump in
                 // behind the best sentence of every input that merely starts with its keys
@@ -2185,7 +2185,7 @@ public class InputKernel {
                     || fullCode.length() != typedCode.length()) continue;
 
             for (LearnedSentenceStore.Entry entry : entries) {
-                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 2
+                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 1
                         || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.code == null) continue;
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
