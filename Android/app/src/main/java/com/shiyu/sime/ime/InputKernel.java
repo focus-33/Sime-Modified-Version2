@@ -1712,6 +1712,16 @@ public class InputKernel {
                 : typedLetters + typedDigits;
         int consumedInput = state.buffer.length() - sel;
 
+        // If the full T9 decode cannot produce a complete sentence, probe the legal
+        // first-syllable alternatives. This is the same decode path used after the user
+        // taps that syllable, but without requiring the tap. Only exact full-code readings
+        // are accepted, so a speculative prefix can never consume or mislabel a partial tail.
+        if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !digits.isEmpty()
+                && !privateField && learnedSentenceStore != null
+                && !learnedSentenceStore.entries().isEmpty()) {
+            raw = probeT9FirstSyllableAlternatives(digits, consumedInput, raw);
+        }
+
         // Previously confirmed sentences are collected as fallback candidates. They are
         // appended after native decoder results below, never allowed to reserve native keys.
         if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
@@ -1858,8 +1868,13 @@ public class InputKernel {
         } else {
             out.addAll(manualCandidates);
         }
-        out.addAll(decoded);
+        // Exact learned entries are promoted ahead of ordinary decoder guesses. Otherwise
+        // they can be present in the backing list but hidden beyond the candidate strip limit.
+        for (DecodeResult learned : learnedCandidates) {
+            if (seenKeys.add(candidateKey(learned))) out.add(learned);
+        }
         out.addAll(learnedInteriorCandidates);
+        out.addAll(decoded);
 
         // Place leading parts and learned-prefix fallbacks immediately after the best
         // whole-input native result. If the engine has no whole-input result, keep these
@@ -1890,11 +1905,7 @@ public class InputKernel {
             }
         }
 
-        // Exact learned sentences and personal-dictionary matches are fallback candidates.
-        // Keep the native decoder's candidate and ranking whenever the text overlaps.
-        for (DecodeResult learned : learnedCandidates) {
-            if (seenKeys.add(candidateKey(learned))) out.add(learned);
-        }
+        // Personal-dictionary matches remain fallback candidates.
         for (DecodeResult personal : personalCandidates) {
             if (seenKeys.add(candidateKey(personal))) out.add(personal);
         }
@@ -1956,6 +1967,59 @@ public class InputKernel {
         }
         decodeCache.put(cacheKey,
                 new DecodedSnapshot(candidates, pinyinAlts, topUnits));
+    }
+
+    /**
+     * Probe legal first-syllable alternatives when the undecided T9 buffer has no complete
+     * native decode. A successful result must spell the entire original digit sequence;
+     * it is then normalized to the exact current buffer length for safe selection.
+     */
+    private DecodeResult[] probeT9FirstSyllableAlternatives(String digits, int consumedInput,
+            DecodeResult[] existing) {
+        if (digits == null || digits.isEmpty()) return existing;
+        boolean hasComplete = false;
+        if (existing != null) {
+            for (DecodeResult r : existing) {
+                if (r != null && r.text != null && !r.text.isEmpty()
+                        && r.consumed >= consumedInput) {
+                    hasComplete = true;
+                    break;
+                }
+            }
+        }
+        if (hasComplete) return existing;
+
+        String[] alternatives = decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS);
+        if (alternatives == null || alternatives.length == 0) return existing;
+        List<DecodeResult> expanded = new ArrayList<>();
+        if (existing != null) Collections.addAll(expanded, existing);
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (DecodeResult r : expanded) {
+            if (r != null && r.text != null) seen.add(r.text + "\u0001" + r.consumed);
+        }
+        for (String syllable : alternatives) {
+            if (syllable == null || syllable.isEmpty()) continue;
+            String prefixCode = encodeT9(syllable);
+            if (prefixCode.isEmpty() || !digits.startsWith(prefixCode)
+                    || prefixCode.length() >= digits.length()) continue;
+            String tail = digits.substring(prefixCode.length());
+            DecodeResult[] probed = decoder.decodeNumSentence(syllable, tail, EXTRA_SENTENCES);
+            if (probed == null) continue;
+            for (DecodeResult candidate : probed) {
+                if (candidate == null || candidate.text == null || candidate.text.isEmpty()
+                        || candidate.units == null || candidate.units.isEmpty()
+                        || candidate.consumed < consumedInput) continue;
+                String candidateCode = encodeT9(candidate.units.replace("'", "")
+                        .toLowerCase(java.util.Locale.ROOT));
+                if (!digits.equals(candidateCode)) continue;
+                String key = candidate.text + "\u0001" + consumedInput;
+                if (!seen.add(key)) continue;
+                expanded.add(new DecodeResult(candidate.text, candidate.units, consumedInput,
+                        candidate.tokenIds, candidate.score, candidate.fuzzyMatchCount,
+                        candidate.fuzzyPenalty));
+            }
+        }
+        return expanded.toArray(new DecodeResult[0]);
     }
 
     private static String candidateKey(DecodeResult result) {
