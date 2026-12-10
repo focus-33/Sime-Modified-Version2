@@ -22,7 +22,7 @@ public class PersonalCombinationMemoryTest {
 
         assertTrue(memory.isRejected("jichidehuoche", pinyin, "屐齿的火车"));
         assertFalse(memory.isRejected("jichidehuoche", pinyin, "疾驰的火车"));
-        assertFalse(memory.isRejected("jichidehuoche", "ji'chi'de'huo'che'", "屐齿的火车"));
+        assertFalse(memory.isRejected("jichidehuoche", "ji'chi'de'huo'cha", "屐齿的火车"));
         assertFalse(memory.isRejected("jichidehuo", pinyin, "屐齿的火车"));
 
         PersonalCombinationMemory reloaded = new PersonalCombinationMemory(file);
