@@ -123,7 +123,9 @@ public final class PersonalCombinationMemory {
     }
 
     private void load() {
-        if (file == null || !file.isFile()) return;
+        if (file == null) return;
+        LearningFileIO.recover(file);
+        if (!file.isFile()) return;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
@@ -150,32 +152,14 @@ public final class PersonalCombinationMemory {
 
     private void save() {
         if (file == null) return;
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) return;
-        File temp = new File(file.getPath() + ".tmp");
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                new FileOutputStream(temp), StandardCharsets.UTF_8))) {
-            for (Entry entry : entries.values()) {
-                writer.write("R\t" + enc(entry.code) + "\t" + enc(entry.pinyin)
-                        + "\t" + enc(entry.text) + "\t" + entry.uses
-                        + "\t" + entry.updatedAt);
-                writer.newLine();
-            }
-        } catch (IOException ignored) {
-            return;
+        StringBuilder data = new StringBuilder();
+        for (Entry entry : entries.values()) {
+            data.append("R\t").append(enc(entry.code)).append("\t")
+                    .append(enc(entry.pinyin)).append("\t").append(enc(entry.text))
+                    .append("\t").append(entry.uses).append("\t").append(entry.updatedAt)
+                    .append('\n');
         }
-        if (temp.renameTo(file)) return;
-        if (file.exists() && file.delete() && temp.renameTo(file)) return;
-        try (FileInputStream in = new FileInputStream(temp);
-             FileOutputStream out = new FileOutputStream(file)) {
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) >= 0) out.write(buffer, 0, count);
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-        } catch (IOException ignored) {
-            // Keep the in-memory correction active if persistence fails.
-        }
+        LearningFileIO.writeAtomically(file, data.toString());
     }
 
     private static String enc(String value) {
