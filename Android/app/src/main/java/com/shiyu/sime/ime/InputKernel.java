@@ -321,12 +321,12 @@ public class InputKernel {
             if (count == k && r.consumed == joined.length()) {
                 if (seenTexts.add(r.text)) {
                     words.add(new DecodeResult(r.text, joined, consumedRun, r.tokenIds,
-                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             } else if (count == 1 && r.consumed == run[0].length()) {
                 if (seenTexts.add(r.text)) {
                     chars.add(new DecodeResult(r.text, run[0], consumedFirst, r.tokenIds,
-                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             }
         }
@@ -351,7 +351,7 @@ public class InputKernel {
                 }
                 if (!same || !seenTexts.add(r.text)) continue;
                 DecodeResult cand = new DecodeResult(r.text, r.units, consumed, r.tokenIds,
-                        r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
+                        r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
                 if (consumed >= consumedInput) {
                     if (wholeSentences.isEmpty()) wholeSentences.add(cand);
                 } else if (continuations.size() < 12) {
@@ -456,6 +456,9 @@ public class InputKernel {
             if (learnedSentenceStore != null) learnedSentenceStore.removeInvolving(text, pinyin);
             if (contextualSelectionMemory != null) {
                 contextualSelectionMemory.removeInvolving(text, pinyin);
+            }
+            if (personalCombinationMemory != null) {
+                personalCombinationMemory.removeInvolving(text, pinyin);
             }
             if (tuning != null) tuning.removeRulesInvolving(text, pinyin);
             for (int i = pendingContextChoices.size() - 1; i >= 0; i--) {
@@ -801,6 +804,7 @@ public class InputKernel {
     private com.shiyu.sime.ime.engine.CandidateTuning tuning;
     private LearnedSentenceStore learnedSentenceStore;
     private ContextualSelectionMemory contextualSelectionMemory;
+    private com.shiyu.sime.ime.engine.PersonalCombinationMemory personalCombinationMemory;
 
     /** A manually chosen segment held until the completed composition is committed. */
     private static final class PendingContextChoice {
@@ -861,6 +865,12 @@ public class InputKernel {
     /** Install the independent memory for manually selected words and context. */
     public void setContextualSelectionMemory(ContextualSelectionMemory memory) {
         engineRunner.post(() -> { this.contextualSelectionMemory = memory; clearDecodeCache(); });
+    }
+
+    /** Install exact, context-scoped rejections of personal-word combinations. */
+    public void setPersonalCombinationMemory(
+            com.shiyu.sime.ime.engine.PersonalCombinationMemory memory) {
+        engineRunner.post(() -> { this.personalCombinationMemory = memory; clearDecodeCache(); });
     }
 
     /** Whether the candidate at the current strip can be reordered. */
@@ -1453,6 +1463,7 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        learnRejectedPersonalCombinations(c);
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -1797,7 +1808,7 @@ public class InputKernel {
             if (consumed <= 0) continue;
             DecodeResult candidate = new DecodeResult(text,
                     r.units != null ? r.units : "", consumed, r.tokenIds,
-                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
+                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
             String key = candidateKey(candidate);
             if (!seenKeys.add(key)) continue;
             if (lmFirst == null) lmFirst = candidate;
@@ -1945,6 +1956,15 @@ public class InputKernel {
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
+        if (!privateField && personalCombinationMemory != null && !out.isEmpty()) {
+            List<DecodeResult> corrected = new ArrayList<>(out.size());
+            for (DecodeResult candidate : out) {
+                if (personalCombinationMemory.isRejected(
+                        combinationCode(candidate.units), candidate.units, candidate.text)) continue;
+                corrected.add(candidate);
+            }
+            out = corrected;
+        }
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
@@ -2603,6 +2623,52 @@ public class InputKernel {
             result[i] = ids.get(ids.size() - keep + i);
         }
         return result;
+    }
+
+    /**
+     * When an explicit choice contradicts a native candidate that used a personal-dictionary
+     * edge, remember only that exact rejected full combination. A selected multi-syllable
+     * prefix can correct a longer sentence (e.g. selecting 疾驰 rejects 屐齿的火车), but a
+     * single-character choice is deliberately too weak to create a rejection.
+     */
+    private void learnRejectedPersonalCombinations(DecodeResult selected) {
+        if (privateField || personalCombinationMemory == null || selected == null
+                || selected.text == null || selected.units == null
+                || selected.text.codePointCount(0, selected.text.length()) < 2) return;
+        String selectedPinyin = normalizeCombinationPinyin(selected.units);
+        if (selectedPinyin.isEmpty() || countSyllables(selectedPinyin) < 2) return;
+        boolean changed = false;
+        for (DecodeResult alternative : candidates) {
+            if (alternative == null || !alternative.containsPersonalWord
+                    || alternative.text == null || alternative.text.isEmpty()
+                    || alternative.text.equals(selected.text)
+                    || alternative.consumed < selected.consumed
+                    || alternative.units == null) continue;
+            String alternativePinyin = normalizeCombinationPinyin(alternative.units);
+            if (!(alternativePinyin.equals(selectedPinyin)
+                    || alternativePinyin.startsWith(selectedPinyin + "'"))) continue;
+            if (alternative.text.startsWith(selected.text)) continue;
+            personalCombinationMemory.reject(combinationCode(alternative.units),
+                    alternative.units, alternative.text);
+            changed = true;
+        }
+        if (changed) {
+            LearningDiagnostics.record("personal_word_combination_rejected");
+            clearDecodeCache();
+        }
+    }
+
+    private static String normalizeCombinationPinyin(String units) {
+        if (units == null) return "";
+        String value = units.toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+        while (value.startsWith("'")) value = value.substring(1);
+        while (value.endsWith("'")) value = value.substring(0, value.length() - 1);
+        return value;
+    }
+
+    private String combinationCode(String units) {
+        String compact = normalizeCombinationPinyin(units).replace("'", "");
+        return chineseLayout == ChineseLayout.T9 ? encodeT9(compact) : compact;
     }
 
     /**
