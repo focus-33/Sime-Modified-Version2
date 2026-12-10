@@ -1549,17 +1549,6 @@ public class InputKernel {
         // Remember the action boundary so backspace can discard every learning write
         // associated with this selection, without touching earlier confirmed segments.
         candidateLearningCheckpoints.add(pendingLearningActions.size());
-        if (!privateField && chineseLayout == ChineseLayout.T9
-                && repeatedCandidateMemory != null) {
-            final String code = currentUndecidedInputCode();
-            final String selectedText = c.text;
-            pendingLearningActions.add(() -> {
-                if (repeatedCandidateMemory.recordSelection(code, selectedText)) {
-                    LearningDiagnostics.record("candidate_selection_boost_updated");
-                    clearDecodeCache();
-                }
-            });
-        }
         final List<DecodeResult> alternatives = new ArrayList<>(candidates);
         final String rejectedInputCode = currentUndecidedInputCode();
         pendingLearningActions.add(() -> learnRejectedPersonalCombinations(
@@ -2895,18 +2884,19 @@ public class InputKernel {
         final String savedPinyin = pinyin;
         final String savedText = tradTextOf(candidate);
         final String layout = learnedLayoutId();
+        final boolean directT9Selection = chineseLayout == ChineseLayout.T9
+                && !hasPendingManualPicks() && repeatedCandidateMemory != null;
         pendingLearningActions.add(() -> {
             if (learnedSentenceStore != null) {
                 learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
                 LearningDiagnostics.record("selected_word_learning_saved");
             }
-            // The selected candidate may cover only a prefix of the current
-            // composition. Promote it under the exact code span it consumed,
-            // not under the still-unconfirmed trailing digits.
-            if (chineseLayout == ChineseLayout.T9 && repeatedCandidateMemory != null) {
-                if (repeatedCandidateMemory.recordSelection(savedCode, savedText)) {
-                    LearningDiagnostics.record("candidate_selection_boost_updated");
-                }
+            // Only a candidate chosen directly from the undecided T9 digit
+            // sequence participates in whole-code ranking. A syllable-confirmed
+            // choice belongs to pinyin/phrase learning, not this ranking lane.
+            if (directT9Selection
+                    && repeatedCandidateMemory.recordSelection(savedCode, savedText)) {
+                LearningDiagnostics.record("candidate_selection_boost_updated");
             }
         });
     }
@@ -2922,12 +2912,9 @@ public class InputKernel {
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
         learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, text);
-        // A phrase assembled from separately confirmed syllables is one explicit
-        // choice for the complete original T9 code. Promote that exact phrase just
-        // like a directly tapped candidate, so its next full-code lookup is first.
-        if (chineseLayout == ChineseLayout.T9 && repeatedCandidateMemory != null) {
-            repeatedCandidateMemory.recordSelection(code, text);
-        }
+        // Manually syllable-confirmed phrases are recalled through the learned
+        // sentence store. They must not become permanent whole-code selections:
+        // that ranking lane is reserved for direct, unsegmented T9 choices.
         LearningDiagnostics.record("sentence_learning_saved");
     }
 
