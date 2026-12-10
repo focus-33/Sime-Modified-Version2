@@ -1589,10 +1589,6 @@ void Sime::Process(std::vector<Node>& net,
     std::size_t inserted_states = 0;
     std::size_t span_groups = 0;
 
-    // Reuse per-span candidate buffers across incoming beam states.
-    // Clearing a group preserves its capacity and avoids repeated allocations.
-    std::vector<std::vector<State>> by_span(net.size());
-
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
@@ -1632,8 +1628,8 @@ void Sime::Process(std::vector<Node>& net,
             // language-model state first, then keep the best NodeSize edges
             // per span. This avoids context-free PruneNode decisions that can
             // discard a low-unigram but highly suitable continuation.
-            for (auto& candidates : by_span) candidates.clear();
-            if (trace) span_groups += net.size() - col;
+            std::vector<std::vector<State>> by_span(net.size() - col);
+            if (trace) span_groups += by_span.size();
             const auto build_begin = trace ? TraceClock::now() : TraceClock::time_point{};
             for (const auto& word : column.es) {
                 if (trace) ++visited_edges;
