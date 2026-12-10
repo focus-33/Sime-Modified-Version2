@@ -306,7 +306,9 @@ public final class LearnedSentenceStore {
     }
 
     private void load() {
-        if (file == null || !file.isFile()) return;
+        if (file == null) return;
+        LearningFileIO.recover(file);
+        if (!file.isFile()) return;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
@@ -338,44 +340,16 @@ public final class LearnedSentenceStore {
             LearningDiagnostics.record("java_sentence_save_missing_file");
             return;
         }
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            LearningDiagnostics.record("java_sentence_save_mkdir_failed");
-            return;
+        StringBuilder data = new StringBuilder();
+        for (Entry e : entries.values()) {
+            data.append("S\t").append(enc(e.layout)).append("\t").append(enc(e.code))
+                    .append("\t").append(enc(e.pinyin)).append("\t").append(enc(e.text))
+                    .append("\t").append(e.uses).append(",").append(e.updatedAt).append('\n');
         }
-        File temp = new File(file.getPath() + ".tmp");
-        try (BufferedWriter w = new BufferedWriter(new OutputStreamWriter(
-                new FileOutputStream(temp), StandardCharsets.UTF_8))) {
-            for (Entry e : entries.values()) {
-                w.write("S\t" + enc(e.layout) + "\t" + enc(e.code) + "\t"
-                        + enc(e.pinyin) + "\t" + enc(e.text) + "\t"
-                        + e.uses + "," + e.updatedAt);
-                w.newLine();
-            }
-        } catch (IOException error) {
-            LearningDiagnostics.error("java_sentence_save_write_failed", error);
-            return;
-        }
-        if (temp.renameTo(file)) {
+        if (LearningFileIO.writeAtomically(file, data.toString())) {
             LearningDiagnostics.record("java_sentence_save_success");
-            return;
-        }
-        // Some filesystems do not replace an existing destination on rename.
-        if (file.exists() && file.delete() && temp.renameTo(file)) {
-            LearningDiagnostics.record("java_sentence_save_success");
-            return;
-        }
-        // Last-resort replacement; the in-memory store remains usable if it fails.
-        try (FileInputStream in = new FileInputStream(temp);
-             FileOutputStream out = new FileOutputStream(file)) {
-            byte[] buffer = new byte[4096];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-            LearningDiagnostics.record("java_sentence_save_success");
-        } catch (IOException error) {
-            LearningDiagnostics.error("java_sentence_save_replace_failed", error);
+        } else {
+            LearningDiagnostics.record("java_sentence_save_replace_failed");
         }
     }
 
