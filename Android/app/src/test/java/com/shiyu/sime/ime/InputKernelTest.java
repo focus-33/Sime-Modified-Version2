@@ -357,6 +357,37 @@ public class InputKernelTest {
     }
 
     @Test
+    public void blockedLearnedT9WordDoesNotReturnAfterManualSyllablePick()
+            throws Exception {
+        File learnedFile = File.createTempFile("sime-t9-blocked-learned", ".txt");
+        learnedFile.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(learnedFile);
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "屐齿");
+
+        File tuningFile = File.createTempFile("sime-t9-blocked-tuning", ".txt");
+        tuningFile.delete();
+        com.shiyu.sime.ime.engine.CandidateTuning tuning =
+                new com.shiyu.sime.ime.engine.CandidateTuning(tuningFile);
+        tuning.block("屐齿");
+
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+        kernel.setTuning(tuning);
+        decoder.putT9PinyinSyllables("54244", "ji");
+
+        for (char digit : "54244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertFalse(candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
+
+        kernel.onPinyinAltPick(0);
+        assertFalse("a blocked Java-learned continuation must stay hidden after tapping ji",
+                candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
+
+        learnedFile.delete();
+        tuningFile.delete();
+    }
+
+    @Test
     public void learnedT9WordInsideLongSentenceReplacesOnlyItsSyllableSpan()
             throws Exception {
         File file = File.createTempFile("sime-t9-word-interior", ".txt");
