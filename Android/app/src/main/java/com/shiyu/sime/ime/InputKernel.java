@@ -2900,6 +2900,14 @@ public class InputKernel {
                 learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
                 LearningDiagnostics.record("selected_word_learning_saved");
             }
+            // The selected candidate may cover only a prefix of the current
+            // composition. Promote it under the exact code span it consumed,
+            // not under the still-unconfirmed trailing digits.
+            if (chineseLayout == ChineseLayout.T9 && repeatedCandidateMemory != null) {
+                if (repeatedCandidateMemory.recordSelection(savedCode, savedText)) {
+                    LearningDiagnostics.record("candidate_selection_boost_updated");
+                }
+            }
         });
     }
 
