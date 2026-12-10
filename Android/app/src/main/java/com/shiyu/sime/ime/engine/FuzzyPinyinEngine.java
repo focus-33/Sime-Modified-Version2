@@ -109,7 +109,7 @@ public final class FuzzyPinyinEngine {
         // rule-first traversal could let en/eng consume all eight slots before
         // in/ing was considered, making results depend on rule declaration
         // order rather than giving each enabled fuzzy pair a fair chance.
-        List<LinkedHashMap<String, FuzzyVariant>> byRule = new ArrayList<>();
+        List<List<Map.Entry<String, FuzzyVariant>>> byRule = new ArrayList<>();
         for (FuzzyPinyinRules.Rule rule : FuzzyPinyinRules.all()) {
             if (fallbackOnly && (rule.id.equals("en_to_eng")
                     || rule.id.equals("eng_to_en")
