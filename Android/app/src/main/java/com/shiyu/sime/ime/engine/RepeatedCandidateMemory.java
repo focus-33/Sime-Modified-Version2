@@ -10,70 +10,59 @@ import java.io.OutputStreamWriter;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
- * Promotes a repeatedly chosen lower-ranked candidate to the first position
- * for one exact input code. The promotion is persistent and never changes
- * the relative order of the other candidates.
+ * Persistent per-T9-code selection boosts. The most recently selected word
+ * is placed first; previously selected words follow by accumulated boost.
  */
 public final class RepeatedCandidateMemory {
-    public static final int PROMOTION_THRESHOLD = 3;
-
     private static final class Entry {
         final String code;
         final String text;
-        final int selections;
+        final int score;
         final long updatedAt;
-        Entry(String code, String text, int selections, long updatedAt) {
+        Entry(String code, String text, int score, long updatedAt) {
             this.code = code;
             this.text = text;
-            this.selections = selections;
+            this.score = score;
             this.updatedAt = updatedAt;
         }
     }
 
     private final File file;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
-    private final Map<String, String> forcedFirst = new LinkedHashMap<>();
+    private final Map<String, String> lastSelected = new LinkedHashMap<>();
 
     public RepeatedCandidateMemory(File file) {
         this.file = file;
         load();
     }
 
-    /**
-     * Counts only explicit selections from below position zero. Returns true
-     * when the forced-first candidate for this code has changed.
-     */
-    public synchronized boolean recordSelection(String code, String text, boolean lowerRanked) {
+    /** Every explicit selection adds one point and becomes the current first choice. */
+    public synchronized boolean recordSelection(String code, String text) {
         String c = normalizeCode(code);
-        if (!lowerRanked || c.isEmpty() || empty(text)) return false;
+        if (c.isEmpty() || empty(text)) return false;
         String key = key(c, text);
         Entry old = entries.get(key);
-        int count = old == null ? 1 : old.selections + 1;
-        entries.put(key, new Entry(c, text, count, System.currentTimeMillis()));
-        boolean changed = false;
-        if (count >= PROMOTION_THRESHOLD && !text.equals(forcedFirst.get(c))) {
-            forcedFirst.put(c, text);
-            changed = true;
-        }
+        int score = old == null ? 1 : old.score + 1;
+        entries.put(key, new Entry(c, text, score, System.currentTimeMillis()));
+        lastSelected.put(c, text);
         trim();
         save();
-        return changed;
+        return true;
     }
 
-    public synchronized String forcedFirst(String code) {
-        return forcedFirst.get(normalizeCode(code));
+    public synchronized String lastSelected(String code) {
+        return lastSelected.get(normalizeCode(code));
     }
 
-    public synchronized int selectionCount(String code, String text) {
+    /** Accumulated selection bonus; zero means the candidate has never been selected. */
+    public synchronized int selectionScore(String code, String text) {
         Entry e = entries.get(key(normalizeCode(code), text));
-        return e == null ? 0 : e.selections;
+        return e == null ? 0 : e.score;
     }
 
     /** Remove every preference attached to a personal-dictionary entry being deleted. */
@@ -87,7 +76,7 @@ public final class RepeatedCandidateMemory {
                 changed = true;
             }
         }
-        Iterator<Map.Entry<String, String>> active = forcedFirst.entrySet().iterator();
+        Iterator<Map.Entry<String, String>> active = lastSelected.entrySet().iterator();
         while (active.hasNext()) {
             if (text.equals(active.next().getValue())) {
                 active.remove();
@@ -99,7 +88,7 @@ public final class RepeatedCandidateMemory {
 
     public synchronized void clear() {
         entries.clear();
-        forcedFirst.clear();
+        lastSelected.clear();
         if (file != null && file.exists()) {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
@@ -116,13 +105,13 @@ public final class RepeatedCandidateMemory {
                 try {
                     if (p.length == 5 && "C".equals(p[0])) {
                         String code = dec(p[1]), text = dec(p[2]);
-                        int count = Math.max(1, Integer.parseInt(p[3]));
+                        int score = Math.max(1, Integer.parseInt(p[3]));
                         long updated = Long.parseLong(p[4]);
                         if (!code.isEmpty() && !empty(text))
-                            entries.put(key(code, text), new Entry(code, text, count, updated));
-                    } else if (p.length == 3 && "F".equals(p[0])) {
+                            entries.put(key(code, text), new Entry(code, text, score, updated));
+                    } else if (p.length == 3 && ("L".equals(p[0]) || "F".equals(p[0]))) {
                         String code = dec(p[1]), text = dec(p[2]);
-                        if (!code.isEmpty() && !empty(text)) forcedFirst.put(code, text);
+                        if (!code.isEmpty() && !empty(text)) lastSelected.put(code, text);
                     }
                 } catch (RuntimeException ignored) {
                     // Ignore malformed rows without losing valid records.
@@ -130,7 +119,7 @@ public final class RepeatedCandidateMemory {
             }
         } catch (Exception ignored) {
             entries.clear();
-            forcedFirst.clear();
+            lastSelected.clear();
         }
         trim();
     }
@@ -144,11 +133,11 @@ public final class RepeatedCandidateMemory {
                 new FileOutputStream(temp), StandardCharsets.UTF_8))) {
             for (Entry e : entries.values()) {
                 writer.write("C" + (char) 9 + enc(e.code) + (char) 9 + enc(e.text) + (char) 9
-                        + e.selections + (char) 9 + e.updatedAt);
+                        + e.score + (char) 9 + e.updatedAt);
                 writer.newLine();
             }
-            for (Map.Entry<String, String> e : forcedFirst.entrySet()) {
-                writer.write("F" + (char) 9 + enc(e.getKey()) + (char) 9 + enc(e.getValue()));
+            for (Map.Entry<String, String> e : lastSelected.entrySet()) {
+                writer.write("L" + (char) 9 + enc(e.getKey()) + (char) 9 + enc(e.getValue()));
                 writer.newLine();
             }
         } catch (Exception ignored) {
@@ -164,7 +153,7 @@ public final class RepeatedCandidateMemory {
             //noinspection ResultOfMethodCallIgnored
             temp.delete();
         } catch (Exception ignored) {
-            // The in-memory promotion remains active for this process.
+            // In-memory learning remains active for this process.
         }
     }
 
@@ -180,13 +169,15 @@ public final class RepeatedCandidateMemory {
             }
             if (oldest == null) break;
             Entry removed = entries.remove(oldest);
-            if (removed != null && removed.text.equals(forcedFirst.get(removed.code))) {
-                boolean stillCounted = false;
+            if (removed != null && removed.text.equals(lastSelected.get(removed.code))) {
+                boolean remains = false;
                 for (Entry e : entries.values()) {
-                    if (e.code.equals(removed.code) && e.text.equals(removed.text)
-                            && e.selections >= PROMOTION_THRESHOLD) stillCounted = true;
+                    if (e.code.equals(removed.code) && e.text.equals(removed.text)) {
+                        remains = true;
+                        break;
+                    }
                 }
-                if (!stillCounted) forcedFirst.remove(removed.code);
+                if (!remains) lastSelected.remove(removed.code);
             }
         }
     }
