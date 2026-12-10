@@ -86,6 +86,8 @@ public class SimeService extends InputMethodService
         kernel.setContextualSelectionMemory(contextualMemory);
         kernel.setPersonalWordEvidenceStore(personalWordEvidence);
         kernel.setPersonalCombinationMemory(combinationMemory);
+        kernel.setRepeatedCandidateMemory(new com.shiyu.sime.ime.engine.RepeatedCandidateMemory(
+                new File(rankDir, "repeated_candidate_memory.txt")));
         engine.setOnReadyListener(kernel::onEngineReady);
         kernel.setPersonalDictionary(
                 new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());
@@ -149,6 +151,7 @@ public class SimeService extends InputMethodService
         if (service.learnedSentences != null) service.learnedSentences.clear();
         if (service.contextualMemory != null) service.contextualMemory.clear();
         if (service.kernel != null) {
+            service.kernel.clearRepeatedCandidateMemory();
             service.kernel.clearPersonalWordEvidence();
             service.kernel.clearCaches();
         }

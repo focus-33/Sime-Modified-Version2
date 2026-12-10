@@ -5,6 +5,7 @@ import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.LearningDiagnostics;
 import com.shiyu.sime.ime.engine.PersonalWordEvidenceStore;
+import com.shiyu.sime.ime.engine.RepeatedCandidateMemory;
 import com.shiyu.sime.ime.data.QuickPhraseStore;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.PinyinUtil;
@@ -196,6 +197,7 @@ public class InputKernel {
 
     private List<DecodeResult> candidates = Collections.emptyList();
     private List<QuickPhraseStore.Entry> personalDictionary = Collections.emptyList();
+    private RepeatedCandidateMemory repeatedCandidateMemory;
 
     /**
      * Recently decoded composition states. Backspace commonly returns to an
@@ -466,6 +468,9 @@ public class InputKernel {
             if (personalCombinationMemory != null) {
                 personalCombinationMemory.removeInvolving(text, pinyin);
             }
+            if (repeatedCandidateMemory != null) {
+                repeatedCandidateMemory.removeInvolving(text);
+            }
             if (personalWordEvidenceStore != null) {
                 personalWordEvidenceStore.remove(text, pinyin);
                 pushPersonalDictionaryToDecoder();
@@ -487,6 +492,21 @@ public class InputKernel {
         List<QuickPhraseStore.Entry> copy = entries == null
                 ? Collections.emptyList() : new ArrayList<>(entries);
         engineRunner.post(() -> {
+            if (repeatedCandidateMemory != null) {
+                for (QuickPhraseStore.Entry old : personalDictionary) {
+                    boolean retained = false;
+                    for (QuickPhraseStore.Entry current : copy) {
+                        if (old != null && current != null
+                                && old.text.equals(current.text)
+                                && old.pinyin.equals(current.pinyin)) {
+                            retained = true;
+                            break;
+                        }
+                    }
+                    if (old != null && !retained)
+                        repeatedCandidateMemory.removeInvolving(old.text);
+                }
+            }
             personalDictionary = copy;
             pushPersonalDictionaryToDecoder();
             clearDecodeCache();
@@ -897,6 +917,21 @@ public class InputKernel {
         engineRunner.post(() -> {
             this.personalWordEvidenceStore = store;
             pushPersonalDictionaryToDecoder();
+            clearDecodeCache();
+        });
+    }
+
+    /** Install persistent exact-input promotion memory for repeatedly selected candidates. */
+    public void setRepeatedCandidateMemory(RepeatedCandidateMemory memory) {
+        engineRunner.post(() -> {
+            repeatedCandidateMemory = memory;
+            clearDecodeCache();
+        });
+    }
+
+    public void clearRepeatedCandidateMemory() {
+        engineRunner.post(() -> {
+            if (repeatedCandidateMemory != null) repeatedCandidateMemory.clear();
             clearDecodeCache();
         });
     }
@@ -1506,6 +1541,14 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        if (!privateField && chineseLayout == ChineseLayout.T9
+                && repeatedCandidateMemory != null && index > 0) {
+            String code = currentUndecidedInputCode();
+            if (repeatedCandidateMemory.recordSelection(code, c.text, true)) {
+                LearningDiagnostics.record("repeated_candidate_promoted_first");
+                clearDecodeCache();
+            }
+        }
         learnRejectedPersonalCombinations(c);
         learnPersonalWordEvidence(c);
         LearningDiagnostics.record("candidate_selected");
@@ -2021,6 +2064,21 @@ public class InputKernel {
                 if (!rejected) corrected.add(candidate);
             }
             out = corrected;
+        }
+        // Repeated explicit choices override model scores for this exact T9 code.
+        // Move only the learned candidate; preserve the order of all other entries.
+        if (!privateField && chineseLayout == ChineseLayout.T9
+                && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
+            String forced = repeatedCandidateMemory.forcedFirst(typedCode);
+            if (forced != null) {
+                for (int i = 1; i < out.size(); i++) {
+                    if (forced.equals(out.get(i).text)) {
+                        DecodeResult promoted = out.remove(i);
+                        out.add(0, promoted);
+                        break;
+                    }
+                }
+            }
         }
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
