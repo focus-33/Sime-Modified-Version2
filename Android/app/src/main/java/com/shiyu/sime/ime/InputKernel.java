@@ -271,7 +271,7 @@ public class InputKernel {
             // findByPinyin(compact) is exact and cannot find "ji'chi" while only "ji" is fixed.
             String originalCode = LearnedSentenceStore.originalInputCode(state);
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
-                if (!learnedLayoutId().equals(e.layout) || e.uses < 2
+                if (!learnedLayoutId().equals(e.layout) || e.uses < 1
                         || !originalCode.equals(e.code) || e.text == null
                         || e.text.isEmpty() || e.pinyin == null) continue;
                 String[] learnedSyllables = e.pinyin.toLowerCase(java.util.Locale.ROOT).split("'");
@@ -307,9 +307,9 @@ public class InputKernel {
             if (entry.text.isEmpty() || entry.pinyin.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(entry.text)) continue;
             if (entry.pinyin.equals(compact)) {
-                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, joined, consumedRun));
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, joined, consumedRun, new int[0], 0f, 0, 0f, true));
             } else if (k > 1 && entry.pinyin.equals(run[0])) {
-                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, run[0], consumedFirst));
+                if (seenTexts.add(entry.text)) list.add(new DecodeResult(entry.text, run[0], consumedFirst, new int[0], 0f, 0, 0f, true));
             }
         }
         List<DecodeResult> words = new ArrayList<>();
@@ -321,12 +321,12 @@ public class InputKernel {
             if (count == k && r.consumed == joined.length()) {
                 if (seenTexts.add(r.text)) {
                     words.add(new DecodeResult(r.text, joined, consumedRun, r.tokenIds,
-                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             } else if (count == 1 && r.consumed == run[0].length()) {
                 if (seenTexts.add(r.text)) {
                     chars.add(new DecodeResult(r.text, run[0], consumedFirst, r.tokenIds,
-                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty));
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             }
         }
@@ -351,7 +351,7 @@ public class InputKernel {
                 }
                 if (!same || !seenTexts.add(r.text)) continue;
                 DecodeResult cand = new DecodeResult(r.text, r.units, consumed, r.tokenIds,
-                        r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
+                        r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
                 if (consumed >= consumedInput) {
                     if (wholeSentences.isEmpty()) wholeSentences.add(cand);
                 } else if (continuations.size() < 12) {
@@ -377,20 +377,23 @@ public class InputKernel {
         if (digits.length() < 4) return;
         class Word {
             final String text; final String pinyin; final String code;
-            Word(String t, String p, String c) { text = t; pinyin = p; code = c; }
+            final boolean personal;
+            Word(String t, String p, String c, boolean isPersonal) {
+                text = t; pinyin = p; code = c; personal = isPersonal;
+            }
         }
         List<Word> words = new ArrayList<>();
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry.text.codePointCount(0, entry.text.length()) < 2 || entry.pinyin.isEmpty()) continue;
             String code = encodeT9(entry.pinyin);
             if (code.length() >= digits.length() || !digits.endsWith(code)) continue;
-            words.add(new Word(entry.text, segmentPersonalPinyin(entry.pinyin), code));
+            words.add(new Word(entry.text, segmentPersonalPinyin(entry.pinyin), code, true));
         }
         if (!privateField && learnedSentenceStore != null) {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
-                    learnedLayoutId(), digits, 2, 3)) {
+                    learnedLayoutId(), digits, 1, 3)) {
                 if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
-                words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code));
+                words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code, false));
             }
         }
         for (Word w : words) {
@@ -404,7 +407,8 @@ public class InputKernel {
                 String text = r.text + w.text;
                 if (tuning != null && tuning.isBlocked(text)) continue;
                 String units = w.pinyin.isEmpty() ? r.units : r.units + "'" + w.pinyin;
-                DecodeResult composed = new DecodeResult(text, units, consumedInput);
+                DecodeResult composed = new DecodeResult(text, units, consumedInput,
+                        new int[0], 0f, 0, 0f, w.personal);
                 if (seenKeys.add(candidateKey(composed))) {
                     output.add(composed);
                     return; // one is enough
@@ -456,6 +460,9 @@ public class InputKernel {
             if (learnedSentenceStore != null) learnedSentenceStore.removeInvolving(text, pinyin);
             if (contextualSelectionMemory != null) {
                 contextualSelectionMemory.removeInvolving(text, pinyin);
+            }
+            if (personalCombinationMemory != null) {
+                personalCombinationMemory.removeInvolving(text, pinyin);
             }
             if (tuning != null) tuning.removeRulesInvolving(text, pinyin);
             for (int i = pendingContextChoices.size() - 1; i >= 0; i--) {
@@ -801,6 +808,7 @@ public class InputKernel {
     private com.shiyu.sime.ime.engine.CandidateTuning tuning;
     private LearnedSentenceStore learnedSentenceStore;
     private ContextualSelectionMemory contextualSelectionMemory;
+    private com.shiyu.sime.ime.engine.PersonalCombinationMemory personalCombinationMemory;
 
     /** A manually chosen segment held until the completed composition is committed. */
     private static final class PendingContextChoice {
@@ -861,6 +869,12 @@ public class InputKernel {
     /** Install the independent memory for manually selected words and context. */
     public void setContextualSelectionMemory(ContextualSelectionMemory memory) {
         engineRunner.post(() -> { this.contextualSelectionMemory = memory; clearDecodeCache(); });
+    }
+
+    /** Install exact, context-scoped rejections of personal-word combinations. */
+    public void setPersonalCombinationMemory(
+            com.shiyu.sime.ime.engine.PersonalCombinationMemory memory) {
+        engineRunner.post(() -> { this.personalCombinationMemory = memory; clearDecodeCache(); });
     }
 
     /** Whether the candidate at the current strip can be reordered. */
@@ -1453,6 +1467,7 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        learnRejectedPersonalCombinations(c);
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -1737,7 +1752,7 @@ public class InputKernel {
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
             // Only entries whose reading agrees with syllables already fixed are used.
             for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
-                    layoutId, typedCode.toLowerCase(), 2, 3)) {
+                    layoutId, typedCode.toLowerCase(), 1, 3)) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 // [PD-V30] a single remembered character (e.g. a trained "字") must not jump in
                 // behind the best sentence of every input that merely starts with its keys
@@ -1768,7 +1783,8 @@ public class InputKernel {
                         ? encodeT9(entry.pinyin) : entry.pinyin;
                 if (entryCode.isEmpty() || !entryCode.equals(typedCode)) continue;
                 DecodeResult custom = new DecodeResult(entry.text,
-                        segmentPersonalPinyin(entry.pinyin), consumedInput);
+                        segmentPersonalPinyin(entry.pinyin), consumedInput,
+                        new int[0], 0f, 0, 0f, true);
                 if (tuning != null && tuning.isBlocked(custom.text)) continue;
                 if (memoryKeys.add(candidateKey(custom))) personalCandidates.add(custom);
             }
@@ -1797,7 +1813,7 @@ public class InputKernel {
             if (consumed <= 0) continue;
             DecodeResult candidate = new DecodeResult(text,
                     r.units != null ? r.units : "", consumed, r.tokenIds,
-                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty);
+                    r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
             String key = candidateKey(candidate);
             if (!seenKeys.add(key)) continue;
             if (lmFirst == null) lmFirst = candidate;
@@ -1945,6 +1961,27 @@ public class InputKernel {
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
+        if (!privateField && personalCombinationMemory != null && !out.isEmpty()
+                && !typedCode.isEmpty()) {
+            List<DecodeResult> corrected = new ArrayList<>(out.size());
+            for (DecodeResult candidate : out) {
+                boolean rejected = false;
+                for (QuickPhraseStore.Entry entry : personalDictionary) {
+                    if (entry == null || entry.text == null || entry.text.isEmpty()
+                            || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+                    String entryPinyin = segmentPersonalPinyin(entry.pinyin);
+                    if (personalCombinationMemory.isRejected(
+                            typedCode, entryPinyin, entry.text)
+                            && com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                                    candidate.text, candidate.units, entry.text, entryPinyin)) {
+                        rejected = true;
+                        break;
+                    }
+                }
+                if (!rejected) corrected.add(candidate);
+            }
+            out = corrected;
+        }
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
@@ -2016,7 +2053,7 @@ public class InputKernel {
                 if (!seen.add(key)) continue;
                 expanded.add(new DecodeResult(candidate.text, candidate.units, consumedInput,
                         candidate.tokenIds, candidate.score, candidate.fuzzyMatchCount,
-                        candidate.fuzzyPenalty));
+                        candidate.fuzzyPenalty, candidate.containsPersonalWord));
             }
         }
         return expanded.toArray(new DecodeResult[0]);
@@ -2148,7 +2185,7 @@ public class InputKernel {
                     || fullCode.length() != typedCode.length()) continue;
 
             for (LearnedSentenceStore.Entry entry : entries) {
-                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 2
+                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 1
                         || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.code == null) continue;
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
@@ -2243,7 +2280,8 @@ public class InputKernel {
             if (!ok) continue;
             int consumed = consumedForLetters(letters);
             if (consumed <= 0) continue;
-            DecodeResult r = new DecodeResult(entry.text, segmented, consumed);
+            DecodeResult r = new DecodeResult(entry.text, segmented, consumed,
+                    new int[0], 0f, 0, 0f, true);
             if (seenKeys.add(candidateKey(r))) found.add(r);
         }
         // Longer dictionary words first; equal lengths keep dictionary order.
@@ -2606,6 +2644,68 @@ public class InputKernel {
     }
 
     /**
+     * When an explicit choice contradicts a native candidate that used a personal-dictionary
+     * edge, remember only that exact rejected full combination. A selected multi-syllable
+     * prefix can correct a longer sentence (e.g. selecting 疾驰 rejects 屐齿的火车), but a
+     * single-character choice is deliberately too weak to create a rejection.
+     */
+    private void learnRejectedPersonalCombinations(DecodeResult selected) {
+        if (privateField || personalCombinationMemory == null || selected == null
+                || selected.text == null || selected.units == null
+                || selected.text.codePointCount(0, selected.text.length()) < 2) return;
+        String selectedPinyin = normalizeCombinationPinyin(selected.units);
+        if (selectedPinyin.isEmpty() || countSyllables(selectedPinyin) < 2) return;
+        String inputCode = currentUndecidedInputCode();
+        if (inputCode.isEmpty()) return;
+        boolean changed = false;
+        for (DecodeResult alternative : candidates) {
+            if (alternative == null
+                    || alternative.text == null || alternative.text.isEmpty()
+                    || alternative.text.equals(selected.text)
+                    || alternative.consumed < selected.consumed
+                    || alternative.units == null) continue;
+            String alternativePinyin = normalizeCombinationPinyin(alternative.units);
+            if (!(alternativePinyin.equals(selectedPinyin)
+                    || alternativePinyin.startsWith(selectedPinyin + "'"))) continue;
+            for (QuickPhraseStore.Entry entry : personalDictionary) {
+                if (entry == null || entry.text == null || entry.text.isEmpty()
+                        || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+                String entryPinyin = segmentPersonalPinyin(entry.pinyin);
+                if (selected.text.contains(entry.text)
+                        || !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                                alternative.text, alternative.units, entry.text, entryPinyin)) {
+                    continue;
+                }
+                personalCombinationMemory.reject(inputCode, entryPinyin, entry.text);
+                changed = true;
+            }
+        }
+        if (changed) {
+            LearningDiagnostics.record("personal_word_combination_rejected");
+            clearDecodeCache();
+        }
+    }
+
+    /** Code for the still-undecided input, excluding segments already selected. */
+    private String currentUndecidedInputCode() {
+        int selected = state.selectedLength();
+        String typedLetters = state.buffer.substring(
+                Math.min(selected, state.lettersEnd), state.lettersEnd).replace("'", "");
+        String typedDigits = state.buffer.substring(
+                Math.max(selected, state.lettersEnd)).replace("'", "");
+        return chineseLayout == ChineseLayout.T9
+                ? encodeT9(typedLetters) + typedDigits : typedLetters + typedDigits;
+    }
+
+    private static String normalizeCombinationPinyin(String units) {
+        if (units == null) return "";
+        String value = units.toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+        while (value.startsWith("'")) value = value.substring(1);
+        while (value.endsWith("'")) value = value.substring(0, value.length() - 1);
+        return value;
+    }
+
+    /**
      * Record every explicitly selected word, including a prefix selection in a longer
      * composition. Native LM learning only adjusts indexed-token probabilities; it cannot
      * make an absent word appear in the candidate list. The exact Java memory therefore
@@ -2768,7 +2868,7 @@ public class InputKernel {
                 out.add(r);
             } else {
                 out.add(new DecodeResult(trad, r.units, r.consumed, r.tokenIds, r.score,
-                        r.fuzzyMatchCount, r.fuzzyPenalty));
+                        r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
             }
         }
         return out;

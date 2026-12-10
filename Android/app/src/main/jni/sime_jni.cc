@@ -196,6 +196,14 @@ Java_com_shiyu_sime_SimeEngine_nativeResultScore(
     return static_cast<jfloat>(g_results[i].score);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_shiyu_sime_SimeEngine_nativeResultContainsPersonalWord(
+    JNIEnv* /*env*/, jclass /*clazz*/, jint index) {
+    auto i = static_cast<std::size_t>(index);
+    if (i >= g_results.size()) return JNI_FALSE;
+    return g_results[i].user_word ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_shiyu_sime_SimeEngine_nativeResultTokenIds(
     JNIEnv* env, jclass /*clazz*/, jint index) {

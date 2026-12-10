@@ -68,6 +68,7 @@ public class SimeEngine {
     private static native int nativeResultConsumed(int index);
     private static native int[] nativeResultTokenIds(int index);
     private static native float nativeResultScore(int index);
+    private static native boolean nativeResultContainsPersonalWord(int index);
 
     // User-history LM (sentences.txt). Persists user picks across
     // sessions so repeated bigrams get a score boost on next decode.
@@ -323,7 +324,8 @@ public class SimeEngine {
                 nativeResultUnits(i),
                 nativeResultConsumed(i),
                 nativeResultTokenIds(i),
-                nativeResultScore(i)
+                nativeResultScore(i),
+                0, 0f, nativeResultContainsPersonalWord(i)
             );
         }
         return results;

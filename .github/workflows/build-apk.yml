@@ -91,7 +91,10 @@ jobs:
             --tests com.shiyu.sime.ime.InputKernelTest.learnedT9WordIsAvailableBeforeManuallyPickingItsFirstSyllable \
             --tests com.shiyu.sime.ime.InputKernelTest.learnedT9WordInsideLongSentenceReplacesOnlyItsSyllableSpan \
             --tests com.shiyu.sime.ime.InputKernelTest.personalDictionarySnapshotIsPushedToDecoderAndEmptySnapshotClearsIt \
-            --tests com.shiyu.sime.ime.InputKernelTest.engineReadyPushesTheLatestPersonalDictionarySnapshotAgain
+            --tests com.shiyu.sime.ime.InputKernelTest.engineReadyPushesTheLatestPersonalDictionarySnapshotAgain \
+            --tests com.shiyu.sime.ime.InputKernelTest.personalWordCombinationIsRejectedAfterChoosingCorrectPrefix \
+            --tests com.shiyu.sime.ime.engine.LearnedSentenceStoreTest.oneSelectionIsImmediatelyReturnedForExactCodeAndPinyin \
+            --tests com.shiyu.sime.ime.engine.PersonalCombinationMemoryTest
 
       - name: Build release APK
         working-directory: SimeApp/Android

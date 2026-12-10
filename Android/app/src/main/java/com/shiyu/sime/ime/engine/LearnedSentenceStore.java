@@ -32,9 +32,8 @@ import java.util.Map;
 public final class LearnedSentenceStore {
     private static final int MAX_ENTRIES = 2000;
     private static final int MAX_MATCHES = 12;
-    // A single sentence selection is provisional; require a second confirmation
-    // before replaying it as an exact learned candidate.
-    private static final int MIN_EXACT_USES = 2;
+    // An explicit manual selection is sufficient evidence for exact-code recall.
+    private static final int MIN_EXACT_USES = 1;
 
     public static final class Entry {
         public final String layout;

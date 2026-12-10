@@ -76,8 +76,12 @@ public class SimeService extends InputMethodService
         learnedSentences = new LearnedSentenceStore(new File(rankDir, "learned_sentences.txt"));
         contextualMemory = new ContextualSelectionMemory(
                 new File(rankDir, "contextual_selection_memory.txt"));
+        com.shiyu.sime.ime.engine.PersonalCombinationMemory combinationMemory =
+                new com.shiyu.sime.ime.engine.PersonalCombinationMemory(
+                        new File(rankDir, "personal_combination_memory.txt"));
         kernel.setLearnedSentenceStore(learnedSentences);
         kernel.setContextualSelectionMemory(contextualMemory);
+        kernel.setPersonalCombinationMemory(combinationMemory);
         engine.setOnReadyListener(kernel::onEngineReady);
         kernel.setPersonalDictionary(
                 new com.shiyu.sime.ime.data.QuickPhraseStore(this).getEntries());

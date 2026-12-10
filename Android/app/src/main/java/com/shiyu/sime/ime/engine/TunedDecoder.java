@@ -134,7 +134,8 @@ public final class TunedDecoder implements Decoder {
                 DecodeResult old = best.get(r.text);
                 if (old == null || old.score < score) {
                     best.put(r.text, new DecodeResult(r.text, String.valueOf(ch),
-                            1, r.tokenIds, score));
+                            1, r.tokenIds, score, r.fuzzyMatchCount, r.fuzzyPenalty,
+                            r.containsPersonalWord));
                 }
             }
         }
@@ -465,7 +466,7 @@ public final class TunedDecoder implements Decoder {
                 if (out == null) out = in.clone();
                 DecodeResult r = in[i];
                 out[i] = new DecodeResult(r.text, u, r.consumed, r.tokenIds, r.score,
-                        r.fuzzyMatchCount, r.fuzzyPenalty);
+                        r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
             }
         }
         return out == null ? in : out;
