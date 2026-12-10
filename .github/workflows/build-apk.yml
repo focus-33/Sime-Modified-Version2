@@ -89,7 +89,9 @@ jobs:
           gradle --no-daemon testDebugUnitTest \
             --tests com.shiyu.sime.ime.InputKernelTest.remembersT9WordSelectedFromManualSyllablesEvenWhenItIsOnlyAPrefix \
             --tests com.shiyu.sime.ime.InputKernelTest.learnedT9WordIsAvailableBeforeManuallyPickingItsFirstSyllable \
-            --tests com.shiyu.sime.ime.InputKernelTest.learnedT9WordInsideLongSentenceReplacesOnlyItsSyllableSpan
+            --tests com.shiyu.sime.ime.InputKernelTest.learnedT9WordInsideLongSentenceReplacesOnlyItsSyllableSpan \
+            --tests com.shiyu.sime.ime.InputKernelTest.personalDictionarySnapshotIsPushedToDecoderAndEmptySnapshotClearsIt \
+            --tests com.shiyu.sime.ime.InputKernelTest.engineReadyPushesTheLatestPersonalDictionarySnapshotAgain
 
       - name: Build release APK
         working-directory: SimeApp/Android
