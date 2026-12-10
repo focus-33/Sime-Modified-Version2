@@ -76,11 +76,15 @@ public class SimeService extends InputMethodService
         learnedSentences = new LearnedSentenceStore(new File(rankDir, "learned_sentences.txt"));
         contextualMemory = new ContextualSelectionMemory(
                 new File(rankDir, "contextual_selection_memory.txt"));
+        com.shiyu.sime.ime.engine.PersonalWordEvidenceStore personalWordEvidence =
+                new com.shiyu.sime.ime.engine.PersonalWordEvidenceStore(
+                        new File(rankDir, "personal_word_evidence.txt"));
         com.shiyu.sime.ime.engine.PersonalCombinationMemory combinationMemory =
                 new com.shiyu.sime.ime.engine.PersonalCombinationMemory(
                         new File(rankDir, "personal_combination_memory.txt"));
         kernel.setLearnedSentenceStore(learnedSentences);
         kernel.setContextualSelectionMemory(contextualMemory);
+        kernel.setPersonalWordEvidenceStore(personalWordEvidence);
         kernel.setPersonalCombinationMemory(combinationMemory);
         engine.setOnReadyListener(kernel::onEngineReady);
         kernel.setPersonalDictionary(
@@ -144,7 +148,10 @@ public class SimeService extends InputMethodService
         if (service == null) return;
         if (service.learnedSentences != null) service.learnedSentences.clear();
         if (service.contextualMemory != null) service.contextualMemory.clear();
-        if (service.kernel != null) service.kernel.clearCaches();
+        if (service.kernel != null) {
+            service.kernel.clearPersonalWordEvidence();
+            service.kernel.clearCaches();
+        }
     }
 
     /** Called after the dictionary was edited, so a deletion takes effect at once. */

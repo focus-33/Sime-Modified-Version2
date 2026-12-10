@@ -1177,6 +1177,40 @@ public class InputKernelTest {
         assertEquals(2, decoder.setUserWordsCalls);
     }
 
+
+    @Test
+    public void visiblePersonalAlternativeLearnsNegativeAndExplicitPickLearnsPositive()
+            throws Exception {
+        File file = File.createTempFile("sime-personal-evidence-kernel", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        com.shiyu.sime.ime.engine.PersonalWordEvidenceStore evidence =
+                new com.shiyu.sime.ime.engine.PersonalWordEvidenceStore(file);
+        kernel.setPersonalWordEvidenceStore(evidence);
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+
+        decoder.putNumSentence("", "54244",
+                new DecodeResult("屐齿", "ji'chi", 5, new int[0], 0f, 0, 0f, true),
+                new DecodeResult("疾驰", "ji'chi", 5, new int[0], 0f, 0, 0f, false));
+        for (char digit : "54244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
+        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
+
+        kernel.onCandidatePick(1); // choose 疾驰 while 屐齿 was visible
+        assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
+        assertEquals(0.25f, decoder.userWordNegative[0], 0.0f);
+
+        for (char digit : "54244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onCandidatePick(0); // explicitly choose 屐齿
+        assertEquals(3.0f, decoder.userWordEvidence[0], 0.0f);
+        assertEquals(0.25f, decoder.userWordNegative[0], 0.0f);
+
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
     @Test
     public void engineReadyPushesTheLatestPersonalDictionarySnapshotAgain() {
         kernel.setPersonalDictionary(Collections.singletonList(

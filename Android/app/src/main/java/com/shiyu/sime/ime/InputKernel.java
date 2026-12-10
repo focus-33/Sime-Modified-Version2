@@ -4,6 +4,7 @@ import com.shiyu.sime.ime.engine.DecodeResult;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.LearningDiagnostics;
+import com.shiyu.sime.ime.engine.PersonalWordEvidenceStore;
 import com.shiyu.sime.ime.data.QuickPhraseStore;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.PinyinUtil;
@@ -465,6 +466,10 @@ public class InputKernel {
             if (personalCombinationMemory != null) {
                 personalCombinationMemory.removeInvolving(text, pinyin);
             }
+            if (personalWordEvidenceStore != null) {
+                personalWordEvidenceStore.remove(text, pinyin);
+                pushPersonalDictionaryToDecoder();
+            }
             if (tuning != null) tuning.removeRulesInvolving(text, pinyin);
             for (int i = pendingContextChoices.size() - 1; i >= 0; i--) {
                 PendingContextChoice choice = pendingContextChoices.get(i);
@@ -509,8 +514,12 @@ public class InputKernel {
         float[] evidence = new float[size];
         float[] negative = new float[size];
         for (int i = 0; i < size; i++) {
-            evidence[i] = 2.0f;
-            negative[i] = 0.0f;
+            PersonalWordEvidenceStore.Entry learned = personalWordEvidenceStore == null
+                    ? null : personalWordEvidenceStore.get(textArray[i], piecesArray[i]);
+            evidence[i] = learned != null
+                    ? learned.evidence : PersonalWordEvidenceStore.INITIAL_EVIDENCE;
+            negative[i] = learned != null
+                    ? learned.negative : PersonalWordEvidenceStore.INITIAL_NEGATIVE;
         }
         decoder.setUserWords(textArray, piecesArray, evidence, negative);
     }
@@ -809,6 +818,7 @@ public class InputKernel {
     private com.shiyu.sime.ime.engine.CandidateTuning tuning;
     private LearnedSentenceStore learnedSentenceStore;
     private ContextualSelectionMemory contextualSelectionMemory;
+    private PersonalWordEvidenceStore personalWordEvidenceStore;
     private com.shiyu.sime.ime.engine.PersonalCombinationMemory personalCombinationMemory;
 
     /** A manually chosen segment held until the completed composition is committed. */
@@ -880,6 +890,24 @@ public class InputKernel {
     /** Install the independent memory for manually selected words and context. */
     public void setContextualSelectionMemory(ContextualSelectionMemory memory) {
         engineRunner.post(() -> { this.contextualSelectionMemory = memory; clearDecodeCache(); });
+    }
+
+    /** Install persistent global evidence for native personal-word scoring. */
+    public void setPersonalWordEvidenceStore(PersonalWordEvidenceStore store) {
+        engineRunner.post(() -> {
+            this.personalWordEvidenceStore = store;
+            pushPersonalDictionaryToDecoder();
+            clearDecodeCache();
+        });
+    }
+
+    /** Clear global personal-word evidence and restore the initial E=2, N=0 weights. */
+    public void clearPersonalWordEvidence() {
+        engineRunner.post(() -> {
+            if (personalWordEvidenceStore != null) personalWordEvidenceStore.clear();
+            pushPersonalDictionaryToDecoder();
+            clearDecodeCache();
+        });
     }
 
     /** Install exact, context-scoped rejections of personal-word combinations. */
@@ -1479,6 +1507,7 @@ public class InputKernel {
         }
         DecodeResult c = candidates.get(index);
         learnRejectedPersonalCombinations(c);
+        learnPersonalWordEvidence(c);
         LearningDiagnostics.record("candidate_selected");
         if (inPunctuationPicker) {
             fireCommitText(c.text);
@@ -2652,6 +2681,76 @@ public class InputKernel {
             result[i] = ids.get(ids.size() - keep + i);
         }
         return result;
+    }
+
+
+    /**
+     * Update personal-word evidence only from an explicit choice. A visible
+     * personal candidate that loses to a different candidate with the exact
+     * same reading and consumed span receives weak negative evidence; a
+     * selected candidate containing the entry receives positive evidence.
+     */
+    private void learnPersonalWordEvidence(DecodeResult selected) {
+        if (privateField || personalWordEvidenceStore == null || selected == null
+                || personalDictionary.isEmpty()) return;
+        java.util.Set<String> positive = new java.util.HashSet<>();
+        java.util.Set<String> negative = new java.util.HashSet<>();
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry == null || entry.text == null || entry.text.isEmpty()
+                    || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+            String pinyin = segmentPersonalPinyin(entry.pinyin);
+            String key = entry.pinyin + "\\u0001" + entry.text;
+            if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                    selected.text, selected.units, entry.text, pinyin)) {
+                positive.add(key);
+            }
+        }
+        String selectedReading = selected.units == null ? ""
+                : selected.units.toLowerCase(java.util.Locale.ROOT)
+                        .replace("'", "").replace(" ", "");
+        for (DecodeResult alternative : candidates) {
+            if (alternative == null || alternative == selected
+                    || !alternative.containsPersonalWord
+                    || alternative.consumed != selected.consumed
+                    || selectedReading.isEmpty()
+                    || alternative.units == null
+                    || !selectedReading.equals(alternative.units.toLowerCase(
+                            java.util.Locale.ROOT).replace("'", "").replace(" ", ""))) {
+                continue;
+            }
+            for (QuickPhraseStore.Entry entry : personalDictionary) {
+                if (entry == null || entry.text == null || entry.text.isEmpty()
+                        || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+                String pinyin = segmentPersonalPinyin(entry.pinyin);
+                String key = entry.pinyin + "\\u0001" + entry.text;
+                if (positive.contains(key)) continue;
+                if (com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                        alternative.text, alternative.units, entry.text, pinyin)
+                        && !com.shiyu.sime.ime.engine.PersonalEntryMatcher.involves(
+                                selected.text, selected.units, entry.text, pinyin)) {
+                    negative.add(key);
+                }
+            }
+        }
+        boolean changed = false;
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry == null || entry.text == null || entry.pinyin == null) continue;
+            String key = entry.pinyin + "\\u0001" + entry.text;
+            if (positive.contains(key)) {
+                personalWordEvidenceStore.recordPositive(entry.text,
+                        segmentPersonalPinyin(entry.pinyin));
+                changed = true;
+            } else if (negative.contains(key)) {
+                personalWordEvidenceStore.recordNegative(entry.text,
+                        segmentPersonalPinyin(entry.pinyin));
+                changed = true;
+            }
+        }
+        if (changed) {
+            LearningDiagnostics.record("personal_word_evidence_updated");
+            pushPersonalDictionaryToDecoder();
+            clearDecodeCache();
+        }
     }
 
     /**
