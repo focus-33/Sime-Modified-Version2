@@ -282,15 +282,29 @@ public class InputKernelTest {
                 wordIndex >= 0);
         kernel.onCandidatePick(wordIndex);
 
-        assertEquals("a prefix word must be recorded immediately on explicit selection",
-                1, store.entries().size());
-        assertEquals(1, store.entries().get(0).uses);
-        assertEquals("54244", store.entries().get(0).code);
-        assertEquals("ji'chi", store.entries().get(0).pinyin);
-        assertEquals("屐齿", store.entries().get(0).text);
+        // The first word is only a provisional prefix selection: it must not
+        // be persisted until the remaining syllable is selected and the text commits.
+        assertTrue("an uncommitted prefix must not be learned yet", store.entries().isEmpty());
+        decoder.putNumSentence("ji'chi", "64", r("你", "ni", 2));
+        assertTrue("the remaining syllable should still have a candidate",
+                candidates().stream().anyMatch(c -> "你".equals(c.text)));
+        int remainderIndex = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("你".equals(candidates().get(i).text)) remainderIndex = i;
+        }
+        assertTrue(remainderIndex >= 0);
+        kernel.onCandidatePick(remainderIndex);
+
+        assertTrue("the committed prefix word must now be recorded",
+                store.find("T9_SIMPLIFIED", "54244").stream()
+                        .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
+        LearnedSentenceStore.Entry learnedPrefix = store.find("T9_SIMPLIFIED", "54244")
+                .stream().filter(e -> "屐齿".equals(e.text)).findFirst().orElse(null);
+        assertTrue(learnedPrefix != null);
+        assertEquals("ji'chi", learnedPrefix.pinyin);
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
-        assertEquals(1, reloaded.entries().size());
-        assertEquals(1, reloaded.entries().get(0).uses);
+        assertTrue(reloaded.find("T9_SIMPLIFIED", "54244").stream()
+                .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
 
         // A second independent selection reaches the two-use threshold.
         kernel.onKey(SimeKey.clear());
