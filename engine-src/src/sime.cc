@@ -17,6 +17,9 @@
 #include <unordered_set>
 #include <utility>
 #include <tuple>
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 
 namespace sime {
 
@@ -938,11 +941,22 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     std::string combined_input(start);
     combined_input += nums;
 
+    const bool trace_target = nums == "5467426336345" && start.empty();
+    const auto trace_now = [] { return std::chrono::steady_clock::now(); };
+    const auto trace_ms = [](std::chrono::steady_clock::time_point a,
+                             std::chrono::steady_clock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    const auto trace_begin = trace_target ? trace_now()
+                                          : std::chrono::steady_clock::time_point{};
+
     std::vector<Node> net;
     // [PD-V23] Owns the typed-spelling readings of fuzzy edges for this decode.
     std::deque<std::string> fuzzy_store;
     InitNumNet(start, nums, net, /*expansion=*/true, &fuzzy_store);
     ComputeEdgePenalties(net, combined_input);
+    const auto lattice_built = trace_target ? trace_now()
+                                            : std::chrono::steady_clock::time_point{};
 
     // Preserve exact one-character matches for a complete T9 input before
     // NodeSize pruning. Common syllables can have a long character tail; a
@@ -962,16 +976,30 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
             if (token.size() == 1) full_single_char_edges.push_back(edge);
         }
     }
+    const auto before_prune = trace_target ? trace_now()
+                                              : std::chrono::steady_clock::time_point{};
+    std::size_t edges_before_prune = 0;
+    if (trace_target) {
+        for (const auto& col : net) edges_before_prune += col.es.size();
+    }
     // Keep distinct T9 edges until an incoming beam state supplies its real
     // language-model context. Pruning them earlier with an empty context can
     // discard words that are strong continuations of the confirmed sentence.
     for (auto& col : net) PruneNode(col.es, nullptr,
                                     /*defer_contextual_pruning=*/true);
+    std::size_t edges_after_prune = 0;
+    if (trace_target) {
+        for (const auto& col : net) edges_after_prune += col.es.size();
+    }
+    const auto pruned = trace_target ? trace_now()
+                                     : std::chrono::steady_clock::time_point{};
 
     for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
     Process(net, /*contextual_t9_pruning=*/true);
+    const auto processed = trace_target ? trace_now()
+                                        : std::chrono::steady_clock::time_point{};
 
     // See DecodeSentence: Layer 1 dedups with a local set so beam members
     // that don't make the 1+extra cut remain eligible for Layer 2.
@@ -1105,6 +1133,24 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // Sort the L2 tail (everything after the L1 sentence head) by score —
     // exact and expansion entries compete on equal footing.
     std::sort(results.begin() + l2_start, results.end(), by_score);
+
+#if defined(__ANDROID__)
+    if (trace_target) {
+        __android_log_print(
+            ANDROID_LOG_INFO, "SimeNativePerf",
+            "digits=%.*s latticeBuildMs=%.3f pruneMs=%.3f processMs=%.3f "
+            "resultMs=%.3f totalMs=%.3f edgesBeforePrune=%zu "
+            "edgesAfterPrune=%zu beamTailStates=%zu results=%zu",
+            static_cast<int>(nums.size()), nums.data(),
+            trace_ms(trace_begin, lattice_built),
+            trace_ms(before_prune, pruned),
+            trace_ms(pruned, processed),
+            trace_ms(processed, trace_now()),
+            trace_ms(trace_begin, trace_now()),
+            edges_before_prune, edges_after_prune,
+            net[total + 1].states.GetStates().size(), results.size());
+    }
+#endif
 
     return results;
 }
