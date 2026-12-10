@@ -273,7 +273,8 @@ public class InputKernel {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
                 if (!learnedLayoutId().equals(e.layout) || e.uses < 1
                         || !originalCode.equals(e.code) || e.text == null
-                        || e.text.isEmpty() || e.pinyin == null) continue;
+                        || e.text.isEmpty() || e.pinyin == null
+                        || (tuning != null && tuning.isBlocked(e.text))) continue;
                 String[] learnedSyllables = e.pinyin.toLowerCase(java.util.Locale.ROOT).split("'");
                 if (learnedSyllables.length < k) continue;
                 boolean prefixMatches = true;
