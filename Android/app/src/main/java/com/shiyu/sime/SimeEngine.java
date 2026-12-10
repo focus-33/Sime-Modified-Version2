@@ -235,21 +235,9 @@ public class SimeEngine {
      */
     public DecodeResult[] decodeNumSentence(String prefixLetters, String digits, int extra) {
         if (!ready) return new DecodeResult[0];
-        final long totalStartNs = System.nanoTime();
-        final long decodeStartNs = totalStartNs;
         int count = nativeDecodeNumSentence(
                 prefixLetters != null ? prefixLetters : "", digits, extra);
-        final long decodeEndNs = System.nanoTime();
-        DecodeResult[] results = readResults(count);
-        final long transferEndNs = System.nanoTime();
-        if (digits != null && digits.length() >= 12) {
-            Log.i(TAG, "SimeJniPerf: digits=" + digits
-                    + " count=" + count
-                    + " nativeCallMs=" + ((decodeEndNs - decodeStartNs) / 1_000_000.0)
-                    + " resultTransferMs=" + ((transferEndNs - decodeEndNs) / 1_000_000.0)
-                    + " totalMs=" + ((transferEndNs - totalStartNs) / 1_000_000.0));
-        }
-        return results;
+        return readResults(count);
     }
 
     /**
