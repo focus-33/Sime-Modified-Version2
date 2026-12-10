@@ -80,9 +80,11 @@ public class SimeEngine {
     // Personal dictionary snapshot consumed by the native decoder.
     private static native void nativeSetUserWords(
             String[] texts, String[] pieces, float[] evidence, float[] negative);
+    private static native void nativeSetBlockedTexts(String[] texts);
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
+    private volatile String[] blockedTextSnapshot = new String[0];
 
     /**
      * Absolute path to the on-disk user-sentence history file.
@@ -110,6 +112,12 @@ public class SimeEngine {
         int size = texts.length;
         if (pieces.length != size || evidence.length != size || negative.length != size) return;
         nativeSetUserWords(texts, pieces, evidence, negative);
+    }
+
+    public void setBlockedTexts(String[] texts) {
+        String[] snapshot = texts != null ? texts.clone() : new String[0];
+        blockedTextSnapshot = snapshot;
+        if (ready) nativeSetBlockedTexts(snapshot);
     }
 
     /** Max context tokens the LM can use (n-gram order minus 1). */
@@ -380,6 +388,7 @@ public class SimeEngine {
                 new File(dataDir, USER_SENTENCE_FILENAME).getAbsolutePath();
             nativeLoadUserSentence(userSentencePath);
             nativeSetUserSentenceEnabled(true);
+            nativeSetBlockedTexts(blockedTextSnapshot);
             ready = true;
             Log.i(TAG, "engine ready");
             notifyReady();

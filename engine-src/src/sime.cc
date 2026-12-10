@@ -328,6 +328,12 @@ void Sime::SetUserWords(const std::vector<UserWordInput>& words) {
     user_words_ = std::move(built);
 }
 
+void Sime::SetBlockedTexts(const std::vector<std::string>& texts) {
+    std::lock_guard<std::mutex> lock(decode_mutex_);
+    blocked_texts_.clear();
+    for (const auto& text : texts) if (!text.empty()) blocked_texts_.insert(text);
+}
+
 void Sime::LearnUserSentence(const std::vector<TokenID>& context,
                              const std::vector<TokenID>& sentence) {
     if (!user_sentence_enabled_) {
@@ -985,7 +991,8 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
         for (std::size_t rank = 0; rank < scan; ++rank) {
             auto path = Backtrace(tail[rank], total + 1);
             std::string text = ExtractText(path);
-            if (text.empty() || !l1_seen.insert(text).second) continue;
+            if (text.empty() || blocked_texts_.contains(text)
+                || !l1_seen.insert(text).second) continue;
             std::string py = ExtractUnits(path, combined_input);
 
             const bool has_user = std::any_of(
@@ -1030,7 +1037,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
         if (text_u32.empty()) continue;
 
         std::string text_utf8 = TextFromU32(text_u32);
-        if (dedup.contains(text_utf8)) continue;
+        if (blocked_texts_.contains(text_utf8) || dedup.contains(text_utf8)) continue;
 
         std::size_t distance = (total > edge.end) ? (total - edge.end) : 0;
         float_t dist_penalty =
@@ -1070,7 +1077,8 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
         }
         if (token.size() != 1) continue;
         std::string text_utf8 = TextFromU32(token);
-        if (text_utf8.empty() || dedup.contains(text_utf8)) continue;
+        if (text_utf8.empty() || blocked_texts_.contains(text_utf8)
+            || dedup.contains(text_utf8)) continue;
 
         auto slice = std::string_view(combined_input).substr(
             edge.start, edge.end - edge.start);
@@ -1678,7 +1686,8 @@ std::vector<DecodeResult> Sime::DecodeSentence(
             auto path = Backtrace(tail[rank], net.size() - 1);
             if (path.empty()) continue;
             std::string text = ExtractText(path);
-            if (text.empty() || !l1_seen.insert(text).second) continue;
+            if (text.empty() || blocked_texts_.contains(text)
+                || !l1_seen.insert(text).second) continue;
             std::string py = ExtractUnits(path, lower);
 
             l1.push_back({std::move(text), std::move(py),
@@ -1718,7 +1727,7 @@ std::vector<DecodeResult> Sime::DecodeSentence(
         std::u32string text_u32 = ToText(edge);
         if (text_u32.empty()) continue;
         std::string text_utf8 = TextFromU32(text_u32);
-        if (dedup.contains(text_utf8)) continue;
+        if (blocked_texts_.contains(text_utf8) || dedup.contains(text_utf8)) continue;
 
         std::size_t distance = (total > edge.end) ? (total - edge.end) : 0;
         float_t dist_penalty =
@@ -1807,7 +1816,7 @@ std::vector<DecodeResult> Sime::NextTokens(
         for (std::size_t i = 0; chars[i] != 0; ++i)
             u32.push_back(chars[i]);
         std::string text = TextFromU32(u32);
-        if (!seen.insert(text).second) continue;
+        if (blocked_texts_.contains(text) || !seen.insert(text).second) continue;
 
         results.push_back({std::move(text), {}, {tid}, -pro, 0});
     }
@@ -1844,6 +1853,7 @@ std::vector<DecodeResult> Sime::GetTokens(
                 for (std::size_t j = 0; chars[j] != 0; ++j)
                     u32.push_back(chars[j]);
                 std::string text = TextFromU32(u32);
+                if (blocked_texts_.contains(text)) continue;
 
                 Scorer::Pos pos{};
                 Scorer::Pos next{};

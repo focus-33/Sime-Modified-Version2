@@ -64,4 +64,9 @@ public final class SimeEngineDecoder implements Decoder {
     public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
         engine.setUserWords(texts, pieces, evidence, negative);
     }
+
+    @Override
+    public void setBlockedTexts(String[] texts) {
+        engine.setBlockedTexts(texts);
+    }
 }

@@ -623,4 +623,9 @@ public final class TunedDecoder implements Decoder {
     public void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
         base.setUserWords(texts, pieces, evidence, negative);
     }
+
+    @Override
+    public void setBlockedTexts(String[] texts) {
+        base.setBlockedTexts(texts);
+    }
 }

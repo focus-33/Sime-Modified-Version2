@@ -348,4 +348,22 @@ Java_com_shiyu_sime_SimeEngine_nativeSetUserWords(
     g_sime->SetUserWords(words);
 }
 
+JNIEXPORT void JNICALL
+Java_com_shiyu_sime_SimeEngine_nativeSetBlockedTexts(
+    JNIEnv* env, jclass /*clazz*/, jobjectArray texts) {
+    if (!g_sime || !g_sime->Ready()) return;
+    std::vector<std::string> blocked;
+    if (texts) {
+        const jsize n = env->GetArrayLength(texts);
+        blocked.reserve(static_cast<std::size_t>(n));
+        for (jsize i = 0; i < n; ++i) {
+            jstring item = static_cast<jstring>(env->GetObjectArrayElement(texts, i));
+            std::string value = Utf8FromJString(env, item);
+            if (item) env->DeleteLocalRef(item);
+            if (!value.empty()) blocked.push_back(std::move(value));
+        }
+    }
+    g_sime->SetBlockedTexts(blocked);
+}
+
 } // extern "C"

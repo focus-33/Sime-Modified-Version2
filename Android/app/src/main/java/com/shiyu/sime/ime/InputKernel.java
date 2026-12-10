@@ -858,7 +858,17 @@ public class InputKernel {
 
     /** Rules store used by the long-press menu (null disables the menu). */
     public void setTuning(com.shiyu.sime.ime.engine.CandidateTuning t) {
-        engineRunner.post(() -> { this.tuning = t; clearDecodeCache(); });
+        engineRunner.post(() -> {
+            if (this.tuning != null) this.tuning.setBlockedListener(null);
+            this.tuning = t;
+            if (t != null) {
+                t.setBlockedListener(() -> decoder.setBlockedTexts(t.blockedTexts()));
+                decoder.setBlockedTexts(t.blockedTexts());
+            } else {
+                decoder.setBlockedTexts(new String[0]);
+            }
+            clearDecodeCache();
+        });
     }
 
     /** Install the persistent store for complete sentences selected by the user. */

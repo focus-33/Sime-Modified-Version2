@@ -40,6 +40,7 @@ public final class CandidateTuning {
     private final File file;
     private final List<String[]> ops = new ArrayList<>();
     private final Set<String> blocked = new LinkedHashSet<>();
+    private Runnable blockedListener;
 
     public CandidateTuning(File file) {
         this.file = file;
@@ -60,12 +61,24 @@ public final class CandidateTuning {
         return blocked.contains(text);
     }
 
+    public synchronized String[] blockedTexts() {
+        return blocked.toArray(new String[0]);
+    }
+
+    public synchronized void setBlockedListener(Runnable listener) {
+        blockedListener = listener;
+    }
+
+    private void notifyBlockedChanged() {
+        Runnable listener = blockedListener;
+        if (listener != null) listener.run();
+    }
+
     // ===== Apply =====
 
     public synchronized List<DecodeResult> apply(List<DecodeResult> in) {
         if (!hasRules()) return in;
-        List<DecodeResult> list = new ArrayList<>(in.size());
-        for (DecodeResult c : in) if (!blocked.contains(c.text)) list.add(c);
+        List<DecodeResult> list = new ArrayList<>(in);
         for (String[] op : ops) {
             switch (op[0]) {
                 case "P": applyPrefer(list, op[1], op[2]); break;
@@ -158,7 +171,7 @@ public final class CandidateTuning {
     /** 屏蔽. */
     public synchronized void block(String text) {
         if (text == null || text.isEmpty()) return;
-        if (blocked.add(text)) save();
+        if (blocked.add(text)) { save(); notifyBlockedChanged(); }
     }
 
     /**
@@ -166,7 +179,7 @@ public final class CandidateTuning {
      * by hand (it can no longer be picked) is unblocked.
      */
     public synchronized void onCommit(String text) {
-        if (text != null && blocked.remove(text)) save();
+        if (text != null && blocked.remove(text)) { save(); notifyBlockedChanged(); }
     }
 
     /**
@@ -196,8 +209,10 @@ public final class CandidateTuning {
 
     public synchronized void clear() {
         ops.clear();
+        boolean hadBlocked = !blocked.isEmpty();
         blocked.clear();
         save();
+        if (hadBlocked) notifyBlockedChanged();
     }
 
     private void addOp(String type, String a, String b) {

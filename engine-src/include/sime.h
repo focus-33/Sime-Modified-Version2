@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace sime {
@@ -70,6 +71,7 @@ public:
         float negative = 0;    // N: weak evidence against
     };
     void SetUserWords(const std::vector<UserWordInput>& words);
+    void SetBlockedTexts(const std::vector<std::string>& texts);
 
     void LearnUserSentence(const std::vector<TokenID>& context,
                            const std::vector<TokenID>& sentence);
@@ -235,6 +237,7 @@ private:
         float_t cost = 0;
     };
     std::vector<UserWord> user_words_;
+    std::unordered_set<std::string> blocked_texts_;
 
     // Resources
     Dict dict_;

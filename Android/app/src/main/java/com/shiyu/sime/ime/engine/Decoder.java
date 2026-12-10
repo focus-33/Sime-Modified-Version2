@@ -88,4 +88,7 @@ public interface Decoder {
      */
     default void setUserWords(String[] texts, String[] pieces, float[] evidence, float[] negative) {
     }
+
+    default void setBlockedTexts(String[] texts) {
+    }
 }
