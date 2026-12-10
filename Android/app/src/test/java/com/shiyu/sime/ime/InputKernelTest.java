@@ -796,9 +796,9 @@ public class InputKernelTest {
 
         assertEquals(code, state().buffer);
         assertEquals("金钱的魅力", candidates().get(0).text);
-        assertEquals("one primary decode per digit plus one speculative decode "
-                        + "for each prefix longer than the first syllable",
-                25, decoder.numSentenceCalls);
+        assertEquals("an exact learned full-code match must bypass speculative "
+                        + "first-syllable decodes",
+                code.length(), decoder.numSentenceCalls);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
