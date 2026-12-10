@@ -87,6 +87,7 @@ public final class RepeatedCandidateMemory {
     }
 
     public synchronized void clear() {
+        LearningFileIO.flushPendingWrites();
         entries.clear();
         lastSelected.clear();
         if (file != null && file.exists()) {
