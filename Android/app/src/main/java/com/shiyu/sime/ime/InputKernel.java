@@ -1844,6 +1844,7 @@ public class InputKernel {
         // Previously confirmed sentences are collected as fallback candidates. They are
         // appended after native decoder results below, never allowed to reserve native keys.
         if (!typedCode.isEmpty() && !privateField && learnedSentenceStore != null) {
+            String layoutId = learnedLayoutId();
             for (LearnedSentenceStore.Entry entry : exactLearnedEntries) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
