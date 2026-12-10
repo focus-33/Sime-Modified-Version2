@@ -2276,7 +2276,10 @@ public class InputKernel {
             int consumedInput, List<DecodeResult> output, java.util.Set<String> seenKeys) {
         if (raw == null || raw.length == 0 || typedCode == null || typedCode.isEmpty()
                 || learnedSentenceStore == null) return;
-        List<LearnedSentenceStore.Entry> entries = learnedSentenceStore.entries();
+        // Filter once by code containment. The previous implementation copied and
+        // scanned every learned record for every native sentence candidate.
+        List<LearnedSentenceStore.Entry> entries = learnedSentenceStore.findContainedCodes(
+                learnedLayoutId(), typedCode);
         if (entries.isEmpty()) return;
         int added = 0;
         for (DecodeResult base : raw) {
