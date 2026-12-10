@@ -80,6 +80,7 @@ public class SimeEngine {
     // Personal dictionary snapshot consumed by the native decoder.
     private static native void nativeSetUserWords(
             String[] texts, String[] pieces, float[] evidence, float[] negative);
+    private static native void nativeSetBlockedTexts(String[] texts);
 
     /** Set true once init has loaded the native resources successfully. */
     private volatile boolean ready = false;
@@ -110,6 +111,10 @@ public class SimeEngine {
         int size = texts.length;
         if (pieces.length != size || evidence.length != size || negative.length != size) return;
         nativeSetUserWords(texts, pieces, evidence, negative);
+    }
+
+    public void setBlockedTexts(String[] texts) {
+        if (ready) nativeSetBlockedTexts(texts != null ? texts : new String[0]);
     }
 
     /** Max context tokens the LM can use (n-gram order minus 1). */
