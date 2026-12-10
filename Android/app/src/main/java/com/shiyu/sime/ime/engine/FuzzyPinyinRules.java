@@ -4,9 +4,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** Versioned, immutable rules for the first SFPE release. */
+/** Versioned, immutable fuzzy-pinyin spelling rules. */
 public final class FuzzyPinyinRules {
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final float DEFAULT_PENALTY = 1.25f;
 
     public static final class Rule {

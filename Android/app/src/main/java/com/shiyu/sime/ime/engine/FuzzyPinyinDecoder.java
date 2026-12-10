@@ -16,9 +16,8 @@ public final class FuzzyPinyinDecoder implements Decoder {
     private static final int MAX_FUZZY_RESULTS = 6;
     private static final int MAX_T9_QUERIES = 8;
     /**
-     * [PD-V23] true: the native lattice builder already handles en/eng and in/ing for T9 digits
-     * in a single decode, so the extra whole-input queries for T9 variants are skipped. Set to
-     * false (also done by the old unit tests) to use the previous query-per-variant method.
+     * The native T9 lattice handles en/eng and in/ing in one decode. When enabled,
+     * only the additional un/ong family uses Java-side variant queries.
      */
     static volatile boolean nativeT9Fuzzy = true;
     private final Decoder base;

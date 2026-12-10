@@ -94,7 +94,9 @@ jobs:
             --tests com.shiyu.sime.ime.InputKernelTest.engineReadyPushesTheLatestPersonalDictionarySnapshotAgain \
             --tests com.shiyu.sime.ime.InputKernelTest.personalWordCombinationIsRejectedAfterChoosingCorrectPrefix \
             --tests com.shiyu.sime.ime.engine.LearnedSentenceStoreTest.oneSelectionIsImmediatelyReturnedForExactCodeAndPinyin \
-            --tests com.shiyu.sime.ime.engine.PersonalCombinationMemoryTest
+            --tests com.shiyu.sime.ime.engine.PersonalCombinationMemoryTest \
+            --tests com.shiyu.sime.ime.engine.FuzzyPinyinEngineTest \
+            --tests com.shiyu.sime.ime.engine.FuzzyPinyinDecoderTest
 
       - name: Build release APK
         working-directory: SimeApp/Android
