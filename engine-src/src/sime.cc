@@ -1572,6 +1572,9 @@ void Sime::Process(std::vector<Node>& net,
         return std::chrono::duration<double, std::milli>(b - a).count();
     };
     double score_move_ms = 0.0;
+    double scorer_back_ms = 0.0;
+    double user_adjust_ms = 0.0;
+    double group_push_ms = 0.0;
     double candidate_build_ms = 0.0;
     double sort_ms = 0.0;
     double state_insert_ms = 0.0;
@@ -1579,6 +1582,7 @@ void Sime::Process(std::vector<Node>& net,
     std::size_t processed_states = 0;
     std::size_t visited_edges = 0;
     std::size_t score_move_calls = 0;
+    std::size_t user_adjust_calls = 0;
     std::size_t user_edges = 0;
     std::size_t span_sort_calls = 0;
     std::size_t candidate_states = 0;
@@ -1656,18 +1660,27 @@ void Sime::Process(std::vector<Node>& net,
                     score_move_ms += trace_ms(score_begin, TraceClock::now());
                     ++score_move_calls;
                 }
+                const auto back_begin = trace ? TraceClock::now() : TraceClock::time_point{};
                 scorer_.Back(next_pos);
+                if (trace) scorer_back_ms += trace_ms(back_begin, TraceClock::now());
                 cur_pos = next_pos;
 
                 float_t user_adjust = 0.0;
                 if (user_sentence_enabled_) {
+                    const auto adjust_begin = trace ? TraceClock::now() : TraceClock::time_point{};
                     user_adjust = user_sentence_.CostAdjustment(
                         value.backtrace_token, word.id, step);
+                    if (trace) {
+                        user_adjust_ms += trace_ms(adjust_begin, TraceClock::now());
+                        ++user_adjust_calls;
+                    }
                 }
                 const float_t next_cost =
                     value.score + step + word.penalty + user_adjust;
+                const auto push_begin = trace ? TraceClock::now() : TraceClock::time_point{};
                 by_span[word.end - col].emplace_back(
                     next_cost, word.end, cur_pos, &value, word.id, word.pieces);
+                if (trace) group_push_ms += trace_ms(push_begin, TraceClock::now());
                 if (trace) ++candidate_states;
             }
             if (trace) candidate_build_ms += trace_ms(build_begin, TraceClock::now());
@@ -1707,10 +1720,12 @@ void Sime::Process(std::vector<Node>& net,
         __android_log_print(
             ANDROID_LOG_INFO, "SimeProcessPerf",
             "states=%zu edges=%zu scoreCalls=%zu scoreMoveMs=%.3f "
+            "backMs=%.3f adjustCalls=%zu adjustMs=%.3f groupPushMs=%.3f "
             "candidateBuildMs=%.3f candidates=%zu sortCalls=%zu sortMs=%.3f "
             "inserted=%zu insertMs=%.3f userEdges=%zu userInsertMs=%.3f "
             "spanGroups=%zu",
             processed_states, visited_edges, score_move_calls, score_move_ms,
+            scorer_back_ms, user_adjust_calls, user_adjust_ms, group_push_ms,
             candidate_build_ms, candidate_states, span_sort_calls, sort_ms,
             inserted_states, state_insert_ms, user_edges, user_insert_ms, span_groups);
     }
