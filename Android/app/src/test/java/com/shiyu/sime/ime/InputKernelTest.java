@@ -269,6 +269,9 @@ public class InputKernelTest {
         assertEquals("a prefix word must be recorded immediately on explicit selection",
                 1, store.entries().size());
         assertEquals(1, store.entries().get(0).uses);
+        assertEquals("54244", store.entries().get(0).code);
+        assertEquals("ji'chi", store.entries().get(0).pinyin);
+        assertEquals("屐齿", store.entries().get(0).text);
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
         assertEquals(1, reloaded.entries().size());
         assertEquals(1, reloaded.entries().get(0).uses);
@@ -286,6 +289,7 @@ public class InputKernelTest {
         assertTrue(candidates().stream().anyMatch(c -> "屐齿".equals(c.text)));
         kernel.onCandidatePick(0);
         assertEquals(2, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
+        assertEquals("ji'chi", store.find("T9_SIMPLIFIED", "54244").get(0).pinyin);
 
         // Remove the decoder result entirely. The third identical T9 input must
         // recover the word from Java learning memory alone.
