@@ -1542,10 +1542,10 @@ public class InputKernel {
         }
         DecodeResult c = candidates.get(index);
         if (!privateField && chineseLayout == ChineseLayout.T9
-                && repeatedCandidateMemory != null && index > 0) {
+                && repeatedCandidateMemory != null) {
             String code = currentUndecidedInputCode();
-            if (repeatedCandidateMemory.recordSelection(code, c.text, true)) {
-                LearningDiagnostics.record("repeated_candidate_promoted_first");
+            if (repeatedCandidateMemory.recordSelection(code, c.text)) {
+                LearningDiagnostics.record("candidate_selection_boost_updated");
                 clearDecodeCache();
             }
         }
@@ -2065,16 +2065,21 @@ public class InputKernel {
             }
             out = corrected;
         }
-        // Repeated explicit choices override model scores for this exact T9 code.
-        // Swap with the original first candidate so it is not permanently pushed
-        // into position two; all untouched candidates retain their positions.
+        // Selection learning is an independent ranking layer, not a mutation
+        // of decoder scores: latest explicit choice first, then prior choices by
+        // accumulated selection bonus (stable ties retain decoder-score order).
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
-            String forced = repeatedCandidateMemory.forcedFirst(typedCode);
-            if (forced != null && !forced.equals(out.get(0).text)) {
+            final String codeForRanking = typedCode;
+            Collections.sort(out, (left, right) -> Integer.compare(
+                    repeatedCandidateMemory.selectionScore(codeForRanking, right.text),
+                    repeatedCandidateMemory.selectionScore(codeForRanking, left.text)));
+            String latest = repeatedCandidateMemory.lastSelected(typedCode);
+            if (latest != null) {
                 for (int i = 1; i < out.size(); i++) {
-                    if (forced.equals(out.get(i).text)) {
-                        Collections.swap(out, 0, i);
+                    if (latest.equals(out.get(i).text)) {
+                        DecodeResult selected = out.remove(i);
+                        out.add(0, selected);
                         break;
                     }
                 }
