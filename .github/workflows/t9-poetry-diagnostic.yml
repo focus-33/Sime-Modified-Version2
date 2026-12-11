@@ -50,13 +50,13 @@ jobs:
           {
             echo
             echo '=== wide search: poem one T9 ==='
-            printf '%s\\n' '966422946826482654838' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 128 -e 127
+            printf '%s\n' '966422946826482654838' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 128 -e 127
             echo
             echo '=== wide search: poem one direct pinyin ==='
-            printf '%s\\n' "zong'ba'xin'tao'huan'jiu'fu" | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 128 -e 127
+            printf '%s\n' "zong'ba'xin'tao'huan'jiu'fu" | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 128 -e 127
             echo
             echo '=== wide search: poem two direct pinyin ==='
-            printf '%s\\n' "zhi'ba'hang'zhou'zuo'bian'zhou" | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 128 -e 127
+            printf '%s\n' "zhi'ba'hang'zhou'zuo'bian'zhou" | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 128 -e 127
             echo
             echo '=== token-table existence for missing candidates ==='
             grep -x -E '作|汴州|总|把|新|桃|换|旧|符|直|杭州|汴' /tmp/poetry-dict.token || true
