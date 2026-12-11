@@ -275,16 +275,16 @@ public class InputKernel {
      * token contains multiple syllables, every syllable must also exist natively.
      */
     private boolean matchesManualT9Groups(DecodeResult candidate, String digits) {
-        if (candidate == null || digits == null || digits.indexOf('\\'') < 0
+        if (candidate == null || digits == null || digits.indexOf('\'') < 0
                 || candidate.consumed <= 0 || candidate.text == null
                 || candidate.units == null) return true;
         int consumed = Math.min(candidate.consumed, digits.length());
-        if (consumed < digits.length() && digits.charAt(consumed) != '\\'') return false;
+        if (consumed < digits.length() && digits.charAt(consumed) != '\'') return false;
 
         List<String> groups = new ArrayList<>();
         int cursor = 0;
         while (cursor < consumed) {
-            int separator = digits.indexOf('\\'', cursor);
+            int separator = digits.indexOf('\'', cursor);
             int end = separator >= 0 && separator < consumed ? separator : consumed;
             if (end == cursor) return false;
             groups.add(digits.substring(cursor, end));
@@ -2224,7 +2224,7 @@ public class InputKernel {
         // Apply the explicit 1-key group constraint to every source, including
         // learned and personal-dictionary candidates, not only native LM results.
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty()
-                && digits.indexOf('\\'') >= 0 && !out.isEmpty()) {
+                && digits.indexOf('\'') >= 0 && !out.isEmpty()) {
             List<DecodeResult> grouped = new ArrayList<>(out.size());
             for (DecodeResult candidate : out) {
                 if (matchesManualT9Groups(candidate, digits)) grouped.add(candidate);
