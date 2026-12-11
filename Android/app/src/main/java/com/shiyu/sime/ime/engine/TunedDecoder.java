@@ -582,29 +582,22 @@ public final class TunedDecoder implements Decoder {
         List<DecodeResult> all = new ArrayList<>(origList);
         all.addAll(extras);
         DecodeResult head = null;
-        int fullConsumed = 0;
         for (DecodeResult r : all) {
             if (r.text == null || r.text.isEmpty()) continue;
-            fullConsumed = Math.max(fullConsumed, r.consumed);
             String key = r.text + "\u0001" + r.consumed;
             DecodeResult old = best.get(key);
             if (old == null) { best.put(key, r); order.add(key); }
             else if (r.score > old.score) best.put(key, r);
         }
-        // Only full-input results may lead. A high-scoring partial result
-        // (e.g. 眼睛) must not outrank a complete phrase recovered by probing.
+        // Heads: first result of each source (orig first, then extras).
         List<DecodeResult> heads = new ArrayList<>();
-        if (!origList.isEmpty() && origList.get(0).consumed == fullConsumed) {
-            heads.add(origList.get(0));
-        }
+        if (!origList.isEmpty()) heads.add(origList.get(0));
         for (DecodeResult e : extras) {
-            if (e.consumed == fullConsumed) heads.add(e);
+            if (e.consumed == fullLength(extras, e)) heads.add(e);
         }
         for (DecodeResult h : heads) {
             if (head == null || h.score > head.score) head = h;
         }
-        // Preserve the old fallback when no candidate covers the full input.
-        if (head == null && !origList.isEmpty()) head = origList.get(0);
         List<DecodeResult> rest = new ArrayList<>();
         for (String k : order) rest.add(best.get(k));
         final DecodeResult lead = head;
