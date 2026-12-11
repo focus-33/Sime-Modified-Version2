@@ -30,6 +30,17 @@ jobs:
         run: |
           cmake -S SimeApp/engine-src -B build -DSIME_BUILD_TOOLS=ON -DSIME_ENABLE_NCNN=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target sime sime-dump --parallel 2
+      - name: Inspect final dictionary entries
+        run: |
+          build/sime-dump --dict runtime/sime.patched.dict --out /tmp/poetry-dict >/dev/null 2>&1
+          {
+            echo
+            echo '=== target words and character readings in final dictionary ==='
+            grep -E '总把新桃换旧符|新桃|旧符|汴州|汴 |州 |桃 |换 |旧 |符 |新 |总 |把 ' /tmp/poetry-dict.letter_pinyin || true
+            echo
+            echo '=== exact phrase/token presence ==='
+            grep -F -E '总把新桃换旧符|新桃|旧符|汴州' /tmp/poetry-dict.token || true
+          } >> poetry-diagnostic.txt
       - name: Decode the two poem inputs
         run: |
           set -o pipefail
