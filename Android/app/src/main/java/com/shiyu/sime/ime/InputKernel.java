@@ -809,7 +809,11 @@ public class InputKernel {
     public ChineseLayout getInitialChineseLayout() { return chineseLayout; }
 
     public void setChineseLayout(ChineseLayout l) {
-        engineRunner.post(() -> { this.chineseLayout = l; clearDecodeCache(); });
+        engineRunner.post(() -> {
+            this.chineseLayout = l;
+            clearT9AppendAnchor();
+            clearDecodeCache();
+        });
     }
 
     public void setPredictionEnabled(boolean enabled) {
@@ -1057,7 +1061,6 @@ public class InputKernel {
             DecodeResult[] continuations = decoder.decodeNumSentence(prefix.units, suffix,
                     EXTRA_SENTENCES);
             if (continuations == null) continue;
-            String prefixLetters = prefix.units.replace("'", "");
             for (DecodeResult next : continuations) {
                 if (next == null || next.text == null || next.text.isEmpty()
                         || next.units == null || next.units.isEmpty()
@@ -2403,6 +2406,7 @@ public class InputKernel {
         // of decoder scores: latest explicit choice first, then prior choices by
         // accumulated selection bonus (stable ties retain decoder-score order).
         if (!privateField && chineseLayout == ChineseLayout.T9
+                && activeT9AppendBaseDigits == null
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
             final String codeForRanking = typedCode;
             Collections.sort(out, (left, right) -> Integer.compare(
