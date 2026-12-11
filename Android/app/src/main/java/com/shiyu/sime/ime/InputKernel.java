@@ -1888,6 +1888,22 @@ public class InputKernel {
         key.append(safe.length()).append(':').append(safe).append(';');
     }
 
+    /**
+     * Maps a count of real T9 digits to the corresponding span in the raw
+     * buffer, including separators before later digits but excluding a
+     * separator immediately after the final consumed digit. InputState.select
+     * absorbs that trailing group boundary when the candidate is selected.
+     */
+    private static int t9RawDigitSpan(String rawDigits, int digitCount) {
+        if (digitCount <= 0) return 0;
+        int seen = 0;
+        for (int i = 0; i < rawDigits.length(); i++) {
+            if (rawDigits.charAt(i) == '\'') continue;
+            if (++seen == digitCount) return i + 1;
+        }
+        return -1;
+    }
+
     /** Synchronous decode on engine thread. */
     private void decode() {
         if (!isChineseLike() || state.buffer.isEmpty()) {
@@ -1920,9 +1936,11 @@ public class InputKernel {
         // Share one native segmentation result between the speculative fallback probe
         // and the visible pinyin-alternative strip. Calling JNI twice for the same
         // unchanged digit buffer added avoidable work to every T9 keystroke.
+        String decodeDigits = chineseLayout == ChineseLayout.T9
+                ? digits.replace("'", "") : digits;
         String[] t9SyllableAlternatives =
-                chineseLayout == ChineseLayout.T9 && !digits.isEmpty()
-                        ? decoder.t9PinyinSyllables(digits, MAX_PINYIN_ALTS)
+                chineseLayout == ChineseLayout.T9 && !decodeDigits.isEmpty()
+                        ? decoder.t9PinyinSyllables(decodeDigits, MAX_PINYIN_ALTS)
                         : new String[0];
         String start = bufferLetters;
         int startStripped = 0;
@@ -1932,8 +1950,11 @@ public class InputKernel {
         }
 
         DecodeResult[] raw;
-        if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
-            raw = decoder.decodeNumSentence(start, digits, EXTRA_SENTENCES);
+        if (chineseLayout == ChineseLayout.T9 && !decodeDigits.isEmpty()) {
+            // The 1-key apostrophe is a Java-side word-group constraint, not
+            // a native decoder syllable boundary. Decode the same uninterrupted
+            // digit stream as ordinary T9 input, then validate group edges below.
+            raw = decoder.decodeNumSentence(start, decodeDigits, EXTRA_SENTENCES);
         } else if (!start.isEmpty()) {
             raw = decoder.decodeSentence(start, EXTRA_SENTENCES);
         } else {
@@ -2054,18 +2075,19 @@ public class InputKernel {
             String text = r.text != null ? r.text : "";
             if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
             int consumed = r.consumed + startStripped;
+            if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
+                // Native T9 consumption counts digit characters, while the
+                // editable buffer also contains Java-side group separators.
+                // Map the consumed digit prefix back to its real buffer span.
+                int consumedDigits = Math.max(0, r.consumed - start.length());
+                int rawDigitSpan = t9RawDigitSpan(digits, consumedDigits);
+                if (rawDigitSpan < 0) continue;
+                consumed += rawDigitSpan - consumedDigits;
+            }
             if (consumed <= 0) continue;
             DecodeResult candidate = new DecodeResult(text,
                     r.units != null ? r.units : "", consumed, r.tokenIds,
                     r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
-            // The T9 1-key separator creates explicit word groups. Do not allow
-            // a candidate to stop inside a group or synthesize a group from tokens
-            // that are not one native dictionary entry.
-            if (chineseLayout == ChineseLayout.T9 && start.isEmpty()
-                    && !matchesManualT9Groups(
-                            new DecodeResult(text, r.units != null ? r.units : "",
-                                    r.consumed, r.tokenIds, r.score, r.fuzzyMatchCount,
-                                    r.fuzzyPenalty, r.containsPersonalWord), digits)) continue;
             String key = candidateKey(candidate);
             if (!seenKeys.add(key)) continue;
             if (lmFirst == null) lmFirst = candidate;
