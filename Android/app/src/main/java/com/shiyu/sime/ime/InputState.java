@@ -151,10 +151,9 @@ public final class InputState {
      */
     public void select(String text, String pinyin, int consumed) {
         int prevLettersEnd = lettersEnd;
-        // Absorb trailing separator: applyLetterPick auto-inserts '\''
-        // between syllable picks.  Once a selection consumes the preceding
-        // syllable the separator is orphaned — absorb it so the next
-        // decode sees a clean start without patching consumed elsewhere.
+        // Absorb the group boundary immediately after the selected span.
+        // It belongs to the confirmed selection, not to the next undecoded
+        // group; leaving it at the start of remaining() breaks the next decode.
         int sel = selectedLength() + consumed;
         while (sel < buffer.length() && buffer.charAt(sel) == '\'') {
             consumed++;
