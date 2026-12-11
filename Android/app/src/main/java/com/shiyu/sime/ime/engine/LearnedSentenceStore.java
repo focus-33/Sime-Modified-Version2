@@ -18,6 +18,7 @@ import java.net.URLEncoder;
 import java.io.UnsupportedEncodingException;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,8 @@ public final class LearnedSentenceStore {
     /** Secondary lookup tables used by the per-keystroke learned-candidate queries. */
     private final Map<String, List<Entry>> entriesByLayoutCode = new HashMap<>();
     private final Map<String, List<Entry>> entriesByLayoutPinyin = new HashMap<>();
+    /** Original LinkedHashMap order, retained when an indexed query joins several codes. */
+    private final Map<Entry, Integer> entryOrder = new IdentityHashMap<>();
     private int importBatchDepth;
     private boolean importBatchDirty;
 
@@ -159,11 +162,22 @@ public final class LearnedSentenceStore {
     public synchronized List<Entry> findContainedCodes(String layout, String typedCode) {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(typedCode)) return found;
-        for (Entry entry : entries.values()) {
-            if (!layout.equals(entry.layout) || entry.code == null
-                    || entry.code.length() >= typedCode.length()) continue;
-            if (typedCode.contains(entry.code)) found.add(entry);
+        java.util.Set<Entry> matched = java.util.Collections.newSetFromMap(
+                new IdentityHashMap<Entry, Boolean>());
+        // Every proper substring is a possible learned word code. The typed input
+        // is short, so indexed lookups avoid walking the entire learning database.
+        for (int start = 0; start < typedCode.length(); start++) {
+            for (int end = start + 1; end < typedCode.length(); end++) {
+                List<Entry> indexed = entriesByLayoutCode.get(
+                        indexKey(layout, typedCode.substring(start, end)));
+                if (indexed != null) matched.addAll(indexed);
+            }
         }
+        found.addAll(matched);
+        // Preserve the previous LinkedHashMap iteration order exactly; downstream
+        // composition uses this order when multiple learned words can replace a span.
+        found.sort((a, b) -> Integer.compare(
+                entryOrder.get(a), entryOrder.get(b)));
         return found;
     }
 
@@ -380,7 +394,10 @@ public final class LearnedSentenceStore {
     private void rebuildIndexes() {
         entriesByLayoutCode.clear();
         entriesByLayoutPinyin.clear();
+        entryOrder.clear();
+        int order = 0;
         for (Entry entry : entries.values()) {
+            entryOrder.put(entry, order++);
             addToIndex(entriesByLayoutCode, indexKey(entry.layout, entry.code), entry);
             addToIndex(entriesByLayoutPinyin,
                     indexKey(entry.layout, entry.pinyin.replace("'", "").toLowerCase()), entry);
