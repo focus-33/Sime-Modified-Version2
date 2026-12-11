@@ -3,6 +3,10 @@
 #include <vector>
 #include "sime.h"
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 #include "cut.h"
 #include "gru_reranker.h"
 #include "ustr.h"
@@ -945,6 +949,40 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     std::deque<std::string> fuzzy_store;
     InitNumNet(start, nums, net, /*expansion=*/true, &fuzzy_store);
     ComputeEdgePenalties(net, combined_input);
+#ifdef __ANDROID__
+    const bool trace_target = start.empty()
+        && nums == "92654647369664643";
+    const std::string_view target_reading = "wan'jing'ren'zong'mie";
+    auto trace_target_edges = [&](const char* phase) {
+        if (!trace_target) return;
+        for (std::size_t col = 0; col < net.size(); ++col) {
+            for (const auto& edge : net[col].es) {
+                if (!edge.pieces || !*edge.pieces) continue;
+                const std::string_view pieces(edge.pieces);
+                bool relevant = false;
+                std::size_t at = target_reading.find(pieces);
+                while (at != std::string_view::npos) {
+                    const bool left = at == 0 || target_reading[at - 1] == '\'';
+                    const std::size_t end = at + pieces.size();
+                    const bool right = end == target_reading.size()
+                        || target_reading[end] == '\'';
+                    if (left && right) { relevant = true; break; }
+                    at = target_reading.find(pieces, at + 1);
+                }
+                if (!relevant) continue;
+                std::u32string token = ToText(edge);
+                const std::string text = TextFromU32(token);
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "edge phase=%s col=%zu span=%zu-%zu text=%s pieces=%s id=%u penalty=%.3f flags=%d%d%d",
+                    phase, col, edge.start, edge.end, text.c_str(), pieces.data(),
+                    static_cast<unsigned>(edge.id), static_cast<double>(edge.penalty),
+                    edge.expansion ? 1 : 0, edge.english ? 1 : 0,
+                    edge.fuzzy ? 1 : 0);
+            }
+        }
+    };
+    trace_target_edges("built");
+#endif
     // Preserve exact one-character matches for a complete T9 input before
     // NodeSize pruning. Common syllables can have a long character tail; a
     // low-frequency but valid character must remain reachable by scrolling.
@@ -968,10 +1006,52 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     // discard words that are strong continuations of the confirmed sentence.
     for (auto& col : net) PruneNode(col.es, nullptr,
                                     /*defer_contextual_pruning=*/true);
+#ifdef __ANDROID__
+    trace_target_edges("pruned");
+#endif
     for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
     State init = InitialState(context);
     net[0].states.Insert(init);
     Process(net, /*contextual_t9_pruning=*/true);
+#ifdef __ANDROID__
+    if (trace_target) {
+        for (std::size_t col = 0; col < net.size(); ++col) {
+            const auto states = net[col].states.GetStates();
+            std::size_t best_prefix = 0;
+            std::string best_text;
+            for (const auto& state : states) {
+                std::vector<Link> path;
+                const State* current = &state;
+                while (current && current->backtrace_state) {
+                    const State* prev = current->backtrace_state;
+                    Link link{prev->now, current->now, current->backtrace_token,
+                              current->backtrace_pieces};
+                    link.user = current->backtrace_user;
+                    path.push_back(link);
+                    current = prev;
+                }
+                std::reverse(path.begin(), path.end());
+                std::string text = ExtractText(path);
+                std::string compact;
+                compact.reserve(text.size());
+                for (char ch : text) {
+                    if (ch != ' ' && ch != '\\t' && ch != '\\n') compact.push_back(ch);
+                }
+                if (compact.size() <=  std::string_view("万径人踪灭").size()
+                        && compact.size() > best_prefix
+                        && std::string_view("万径人踪灭").substr(0, compact.size()) == compact) {
+                    best_prefix = compact.size();
+                    best_text = std::move(compact);
+                }
+            }
+            if (best_prefix > 0 || col == 0 || col == total + 1) {
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "column=%zu states=%zu target_prefix_bytes=%zu prefix=%s",
+                    col, states.size(), best_prefix, best_text.c_str());
+            }
+        }
+    }
+#endif
 
     // See DecodeSentence: Layer 1 dedups with a local set so beam members
     // that don't make the 1+extra cut remain eligible for Layer 2.
@@ -1006,7 +1086,27 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
                   [](const DecodeResult& a, const DecodeResult& b) {
                       return a.score > b.score;
                   });
+#ifdef __ANDROID__
+        if (trace_target) {
+            for (std::size_t i = 0; i < l1.size(); ++i) {
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "candidate phase=pre_gru rank=%zu text=%s units=%s score=%.5f",
+                    i + 1, l1[i].text.c_str(), l1[i].units.c_str(),
+                    static_cast<double>(l1[i].score));
+            }
+        }
+#endif
         RerankWithGru(l1, gru_.get(), true);
+#ifdef __ANDROID__
+        if (trace_target) {
+            for (std::size_t i = 0; i < l1.size(); ++i) {
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "candidate phase=post_gru rank=%zu text=%s units=%s score=%.5f",
+                    i + 1, l1[i].text.c_str(), l1[i].units.c_str(),
+                    static_cast<double>(l1[i].score));
+            }
+        }
+#endif
         const std::size_t full_limit = 1 + extra;
         for (std::size_t i = 0; i < l1.size() && results.size() < full_limit;
              ++i) {
