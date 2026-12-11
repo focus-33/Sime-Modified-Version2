@@ -1530,7 +1530,16 @@ public class InputKernelTest {
 
         for (char c : "jichidehuoche".toCharArray()) kernel.onKey(SimeKey.letter(c));
         assertTrue(candidates().stream().anyMatch(c -> "屐齿的火车".equals(c.text)));
-        kernel.onCandidatePick(1); // choose 疾驰的火车; reject only the competing personal-word path
+        int correctCandidateIndex = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("疾驰的火车".equals(candidates().get(i).text)) {
+                correctCandidateIndex = i;
+                break;
+            }
+        }
+        assertTrue("Expected the native phrase candidate to remain available",
+                correctCandidateIndex >= 0);
+        kernel.onCandidatePick(correctCandidateIndex);
 
         assertTrue(memory.isRejected("jichidehuoche", "ji'chi", "屐齿"));
         for (char c : "jichidehuoche".toCharArray()) kernel.onKey(SimeKey.letter(c));
