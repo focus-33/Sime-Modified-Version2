@@ -1640,15 +1640,10 @@ public class InputKernelTest {
         decoder.putSentence("qing", rn("青", "qing", 2, 413));
         decoder.putSentence("lou", rn("楼", "lou", 2, 414));
 
-        for (String group : input.split("'", -1)) {
-            if (group.isEmpty()) continue;
-            for (char digit : group.toCharArray()) kernel.onKey(SimeKey.digit(digit));
-            if (!group.equals("568") || input.endsWith(group)) {
-                // The separator is the user's 1-key word-boundary action.
-            }
-            if (!group.equals("568") || !input.endsWith("568")) {
-                kernel.onKey(SimeKey.separator());
-            }
+        String[] groups = input.split("'", -1);
+        for (int i = 0; i < groups.length; i++) {
+            for (char digit : groups[i].toCharArray()) kernel.onKey(SimeKey.digit(digit));
+            if (i + 1 < groups.length) kernel.onKey(SimeKey.separator());
         }
 
         assertTrue("each 1-key-delimited group should resolve as one native dictionary word",
@@ -1658,19 +1653,24 @@ public class InputKernelTest {
     @Test
     public void t9OneKeyGroupRejectsAWordSynthesizedFromSeparateNativeSyllables() {
         kernel.setChineseLayout(ChineseLayout.T9);
-        String input = "74647426";
-        decoder.putNumSentence("", input, rn("青山", "qing'shan", input.length(), 421));
-        // The two syllables exist independently, but the complete group has no
-        // single native dictionary token: a synthesized 青山 must be rejected.
+        String input = "74647426'568";
         decoder.putNumSentence("", input,
-                new DecodeResult("青山", "qing'shan", input.length(),
+                r("青山楼", "qing'shan'lou", input.length()));
+        // The two syllables exist independently, but the complete first group
+        // has no single native dictionary token: synthesized 青山 must be rejected.
+        decoder.putNumSentence("", "74647426",
+                new DecodeResult("青山", "qing'shan", 8,
                         new int[] {422, 423}, 0f, 0, 0f, false));
+        decoder.putNumSentence("", "568", rn("楼", "lou", 3, 426));
         decoder.putSentence("qing", rn("青", "qing", 4, 424));
         decoder.putSentence("shan", rn("山", "shan", 4, 425));
+        decoder.putSentence("lou", rn("楼", "lou", 3, 427));
 
-        for (char digit : input.toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        for (char digit : "74647426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
         kernel.onKey(SimeKey.separator());
-        assertTrue(candidates().stream().noneMatch(c -> "青山".equals(c.text)));
+        for (char digit : "568".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+
+        assertTrue(candidates().stream().noneMatch(c -> "青山楼".equals(c.text)));
     }
 
 }
