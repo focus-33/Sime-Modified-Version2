@@ -61,6 +61,28 @@ jobs:
             echo '=== token-table existence for missing candidates ==='
             grep -x -E '作|汴州|总|把|新|桃|换|旧|符|直|杭州|汴' /tmp/poetry-dict.token || true
           } 2>&1 | tee -a poetry-diagnostic.txt
+          python3 - <<'PY'
+          p = "/tmp/engine-wide/bin/sime.cc"
+          s = open(p, encoding="utf-8").read()
+          needle = '    std::cout << "Dict: "'
+          inject = """    engine.SetUserWords({
+              {"总把新桃换旧符", "zong'ba'xin'tao'huan'jiu'fu"},
+              {"直把杭州作汴州", "zhi'ba'hang'zhou'zuo'bian'zhou"}
+          });
+          
+          """
+          assert needle in s
+          open(p, "w", encoding="utf-8").write(s.replace(needle, inject + needle, 1))
+          PY
+          cmake --build build-wide --target sime --parallel 2
+          {
+            echo
+            echo '=== personal-word edge test: poem one ==='
+            printf '%s\\n' '966422946826482654838' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
+            echo
+            echo '=== personal-word edge test: poem two ==='
+            printf '%s\\n' '944224264946898624269468' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
+          } 2>&1 | tee -a poetry-diagnostic.txt
       - name: Decode the two poem inputs
         run: |
           set -o pipefail
