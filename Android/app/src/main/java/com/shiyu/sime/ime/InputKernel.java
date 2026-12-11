@@ -294,7 +294,7 @@ public class InputKernel {
                 if (learnedSyllables.length < k) continue;
                 boolean prefixMatches = true;
                 for (int i = 0; i < k; i++) {
-                    if (!run[i].equals(learnedSyllables[i])) {
+                    if (!fuzzySyllableEquivalent(run[i], learnedSyllables[i])) {
                         prefixMatches = false;
                         break;
                     }
@@ -373,7 +373,11 @@ public class InputKernel {
                 if (units.length <= k) continue;
                 boolean same = true;
                 for (int i = 0; i < k; i++) {
-                    if (!run[i].equals(units[i].toLowerCase(java.util.Locale.ROOT))) { same = false; break; }
+                    if (!fuzzySyllableEquivalent(run[i],
+                            units[i].toLowerCase(java.util.Locale.ROOT))) {
+                        same = false;
+                        break;
+                    }
                 }
                 if (!same || !seenTexts.add(r.text)) continue;
                 DecodeResult cand = new DecodeResult(r.text, r.units, consumed, r.tokenIds,
@@ -2239,8 +2243,8 @@ public class InputKernel {
             int selected = state.selectedLength();
             if (action.start < selected) continue;
             int index = manualPickSyllableIndex(action); // [PD-V11]
-            if (index >= syllables.length || !syllables[index].equals(
-                    action.pickedLetters.toLowerCase(java.util.Locale.ROOT))) return false;
+            if (index >= syllables.length || !fuzzySyllableEquivalent(
+                    action.pickedLetters, syllables[index])) return false;
         }
         return hasManual;
     }
