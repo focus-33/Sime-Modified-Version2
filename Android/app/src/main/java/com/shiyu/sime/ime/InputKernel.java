@@ -229,6 +229,15 @@ public class InputKernel {
                 }
             };
 
+    /** Native dictionary syllable checks are repeated across candidates in one manual run. */
+    private final LinkedHashMap<String, Boolean> nativeSyllableWordCache =
+            new LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                    return size() > 128;
+                }
+            };
+
     private void clearDecodeCache() {
         decodeCache.clear();
     }
@@ -830,6 +839,7 @@ public class InputKernel {
             state.maxContextIds = decoder.contextSize();
             pushPersonalDictionaryToDecoder();
             clearDecodeCache();
+            nativeSyllableWordCache.clear();
             if (isChineseLike() && !state.buffer.isEmpty()) {
                 redecodeAndPublish();
             }
@@ -2464,17 +2474,24 @@ public class InputKernel {
     private boolean hasNativeSyllableWord(String syllable) {
         if (syllable == null || syllable.isEmpty()
                 || !PinyinSyllables.isSyllable(syllable)) return false;
-        DecodeResult[] found = decoder.decodeSentence(syllable, 16);
-        if (found == null) return false;
-        for (DecodeResult result : found) {
-            if (!isNativeDictionaryToken(result) || result.units == null) continue;
-            String[] units = splitConfirmedPinyin(
-                    result.units.toLowerCase(java.util.Locale.ROOT));
-            if (units.length == 1 && fuzzySyllableEquivalent(syllable, units[0])) {
-                return true;
+        String key = syllable.toLowerCase(java.util.Locale.ROOT);
+        Boolean cached = nativeSyllableWordCache.get(key);
+        if (cached != null) return cached;
+        boolean valid = false;
+        DecodeResult[] found = decoder.decodeSentence(key, 16);
+        if (found != null) {
+            for (DecodeResult result : found) {
+                if (!isNativeDictionaryToken(result) || result.units == null) continue;
+                String[] units = splitConfirmedPinyin(
+                        result.units.toLowerCase(java.util.Locale.ROOT));
+                if (units.length == 1 && fuzzySyllableEquivalent(key, units[0])) {
+                    valid = true;
+                    break;
+                }
             }
         }
-        return false;
+        nativeSyllableWordCache.put(key, valid);
+        return valid;
     }
 
     private static boolean fuzzySyllableEquivalent(String left, String right) {
