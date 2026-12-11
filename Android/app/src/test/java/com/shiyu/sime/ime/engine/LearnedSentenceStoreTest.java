@@ -77,7 +77,7 @@ public class LearnedSentenceStoreTest {
         store.mergeImported("T9", "44", "shi", "最后加入", 1, 3L);
 
         List<LearnedSentenceStore.Entry> found =
-                store.findContainedCodes("T9", "5424464");
+                store.findContainedCodes("T9", "464244");
 
         assertEquals(3, found.size());
         assertEquals("先加入", found.get(0).text);
