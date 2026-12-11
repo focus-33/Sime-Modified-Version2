@@ -69,6 +69,22 @@ public class LearnedSentenceStoreTest {
         assertEquals("齿", found.get(0).text);
     }
 
+    @Test public void containedCodeIndexPreservesOriginalEntryOrderAndDeduplicates() {
+        LearnedSentenceStore store = new LearnedSentenceStore(
+                new File(temp.getRoot(), "contained_code_order.txt"));
+        store.mergeImported("T9", "464", "shi", "先加入", 1, 1L);
+        store.mergeImported("T9", "244", "chi", "后加入", 1, 2L);
+        store.mergeImported("T9", "44", "shi", "最后加入", 1, 3L);
+
+        List<LearnedSentenceStore.Entry> found =
+                store.findContainedCodes("T9", "5424464");
+
+        assertEquals(3, found.size());
+        assertEquals("先加入", found.get(0).text);
+        assertEquals("后加入", found.get(1).text);
+        assertEquals("最后加入", found.get(2).text);
+    }
+
     @Test public void restoresOriginalT9DigitsAfterSeveralSyllablePicks() {
         InputState state = new InputState();
         state.buffer = "98269464";
