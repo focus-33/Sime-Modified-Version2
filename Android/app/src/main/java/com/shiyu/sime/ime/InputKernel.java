@@ -1995,7 +1995,13 @@ public class InputKernel {
         for (DecodeResult learned : learnedCandidates) {
             if (seenKeys.add(candidateKey(learned))) out.add(learned);
         }
-        out.addAll(learnedInteriorCandidates);
+        // Learned interior compositions are generated from native sentence paths.
+        // Do not append one when the native decoder already returned the same
+        // visible text for the same consumed span; that duplicate would occupy a
+        // candidate slot and could push a distinct result beyond the strip limit.
+        for (DecodeResult learned : learnedInteriorCandidates) {
+            if (seenKeys.add(candidateKey(learned))) out.add(learned);
+        }
         out.addAll(decoded);
 
         // Place leading parts and learned-prefix fallbacks immediately after the best
