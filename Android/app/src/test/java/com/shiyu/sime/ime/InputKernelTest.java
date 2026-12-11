@@ -1663,7 +1663,7 @@ public class InputKernelTest {
     @Test
     public void t9SelectingCharacterAbsorbsGroupBoundaryAndDecodesNextGroup() {
         kernel.setChineseLayout(ChineseLayout.T9);
-        decoder.putT9PinyinSyllables("7426924", "shan");
+        decoder.putT9PinyinSyllables("7426", "shan");
         decoder.putNumSentence("", "7426924", rn("山外", "shan'wai", 7, 501));
         decoder.putNumSentence("shan", "924", rn("山外", "shan'wai", 7, 502));
         decoder.putNumSentence("shan", "", rn("山", "shan", 4, 503));
