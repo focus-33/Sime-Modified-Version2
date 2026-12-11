@@ -157,6 +157,10 @@ public class InputKernelTest {
         return new DecodeResult(text, units, consumed);
     }
 
+    private static DecodeResult rn(String text, String units, int consumed, int tokenId) {
+        return new DecodeResult(text, units, consumed, new int[] {tokenId});
+    }
+
     private InputKernel.Snapshot snap() {
         return observer.last != null
                 ? observer.last
@@ -270,7 +274,9 @@ public class InputKernelTest {
         decoder.putNumSentence("ji", "24464",
                 r("屐齿你", "ji'chi'ni", 8));
         decoder.putNumSentence("ji'chi", "64", r("屐齿你", "ji'chi'ni", 8));
-        decoder.putNumSentence("ji'chi", "", r("屐齿", "ji'chi", 6));
+        decoder.putNumSentence("ji'chi", "", rn("屐齿", "ji'chi", 6, 100));
+        decoder.putSentence("ji", rn("屐", "ji", 2, 101));
+        decoder.putSentence("chi", rn("齿", "chi", 3, 102));
         decoder.putT9PinyinSyllables("5424464", "ji");
         decoder.putT9PinyinSyllables("24464", "chi");
 
@@ -1397,7 +1403,10 @@ public class InputKernelTest {
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
         decoder.putT9PinyinSyllables("54", "ji");
-        decoder.putNumSentence("ji", "", r("几", "ji", 2), r("机", "ji", 2), r("鸡", "ji", 2));
+        decoder.putNumSentence("ji", "", rn("几", "ji", 2, 201),
+                rn("机", "ji", 2, 202), rn("鸡", "ji", 2, 203));
+        decoder.putSentence("ji", rn("几", "ji", 2, 201),
+                rn("机", "ji", 2, 202), rn("鸡", "ji", 2, 203));
         decoder.putNumSentence("ji", "244", r("鸡翅", "ji'chi", 5));
 
         for (char d : "54".toCharArray()) kernel.onKey(SimeKey.digit(d));
@@ -1477,6 +1486,52 @@ public class InputKernelTest {
     }
 
 
+
+    @Test
+    public void manualSyllableIsNotResegmentedWhenItsLongestReadingHasNativeEntry() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putT9PinyinSyllables("9426", "xian");
+        decoder.putNumSentence("xian", "", rn("西安", "xi'an", 4, 301));
+        decoder.putSentence("xian", rn("先", "xian", 4, 302));
+        decoder.putSentence("xi", rn("西", "xi", 2, 303));
+        decoder.putSentence("an", rn("安", "an", 2, 304));
+
+        for (char digit : "9426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+
+        assertFalse("a valid native xian syllable must not be split into xi'an",
+                candidates().stream().anyMatch(c -> "西安".equals(c.text)));
+    }
+
+    @Test
+    public void manualSyllableMaySplitOnlyWhenEveryPartAndWholeWordAreNative() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putT9PinyinSyllables("9426", "xian");
+        decoder.putNumSentence("xian", "", rn("西安", "xi'an", 4, 311));
+        decoder.putSentence("xi", rn("西", "xi", 2, 312));
+        decoder.putSentence("an", rn("安", "an", 2, 313));
+
+        for (char digit : "9426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+
+        assertTrue("a complete xi'an split backed by two native syllable entries and one native word",
+                candidates().stream().anyMatch(c -> "西安".equals(c.text)
+                        && "xi'an".equals(c.units)));
+    }
+
+    @Test
+    public void manualSyllableValidationAcceptsEnabledFuzzyPairs() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putT9PinyinSyllables("9464", "ying");
+        decoder.putNumSentence("ying", "", rn("因", "yin", 4, 321));
+        decoder.putSentence("ying", rn("因", "yin", 3, 322));
+
+        for (char digit : "9464".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+
+        assertTrue("the enabled ing/in fuzzy pair must remain valid",
+                candidates().stream().anyMatch(c -> "因".equals(c.text)));
+    }
 
     @Test
     public void manuallyConfirmedSyllableCandidatesRankBeforeOrdinaryDecoderResults() {
