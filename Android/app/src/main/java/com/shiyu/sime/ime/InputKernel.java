@@ -2542,17 +2542,52 @@ public class InputKernel {
         // already has its own native dictionary syllable entry.
         if (hasNativeSyllableWord(typed)) return false;
 
-        StringBuilder covered = new StringBuilder();
-        for (int end = decodedIndex; end < decoded.length; end++) {
-            String part = decoded[end].toLowerCase(java.util.Locale.ROOT);
-            if (!hasNativeSyllableWord(part)) break;
-            covered.append(part);
-            if (end - decodedIndex + 1 < 2) continue;
-            if (!fuzzySyllableEquivalent(typed, covered.toString())) continue;
-            if (matchesManualReading(selected, selectedIndex + 1,
-                    decoded, end + 1)) return true;
+        // If a split is unavoidable, derive it greedily from the longest
+        // native-dictionary-backed syllable at each position. Also try only
+        // the enabled fuzzy spellings of the complete selected segment.
+        List<String> spellings = new ArrayList<>();
+        spellings.add(typed);
+        for (com.shiyu.sime.ime.engine.FuzzyVariant variant
+                : FuzzyPinyinEngine.expandPinyin(typed)) {
+            if (!spellings.contains(variant.value)) spellings.add(variant.value);
+        }
+        for (String spelling : spellings) {
+            List<String> parts = greedyNativeSyllableSplit(spelling);
+            if (parts == null || parts.size() < 2
+                    || decodedIndex + parts.size() > decoded.length) continue;
+            boolean matches = true;
+            for (int i = 0; i < parts.size(); i++) {
+                if (!fuzzySyllableEquivalent(parts.get(i), decoded[decodedIndex + i])) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches && matchesManualReading(selected, selectedIndex + 1,
+                    decoded, decodedIndex + parts.size())) return true;
         }
         return false;
+    }
+
+    /** Longest-first complete segmentation; every selected part is a native word. */
+    private List<String> greedyNativeSyllableSplit(String spelling) {
+        List<String> parts = new ArrayList<>();
+        int offset = 0;
+        while (offset < spelling.length()) {
+            String best = null;
+            int max = Math.min(6, spelling.length() - offset);
+            for (int length = max; length >= 1; length--) {
+                String candidate = spelling.substring(offset, offset + length);
+                if (PinyinSyllables.isSyllable(candidate)
+                        && hasNativeSyllableWord(candidate)) {
+                    best = candidate;
+                    break;
+                }
+            }
+            if (best == null) return null;
+            parts.add(best);
+            offset += best.length();
+        }
+        return parts;
     }
 
     private static String[] splitConfirmedPinyin(String pinyin) {
