@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Versioned, immutable fuzzy-pinyin spelling rules. */
 public final class FuzzyPinyinRules {
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final float DEFAULT_PENALTY = 1.25f;
 
     public static final class Rule {
@@ -27,9 +27,7 @@ public final class FuzzyPinyinRules {
             new Rule("en_to_eng", "en", "eng", DEFAULT_PENALTY),
             new Rule("eng_to_en", "eng", "en", DEFAULT_PENALTY),
             new Rule("in_to_ing", "in", "ing", DEFAULT_PENALTY),
-            new Rule("ing_to_in", "ing", "in", DEFAULT_PENALTY),
-            new Rule("un_to_ong", "un", "ong", DEFAULT_PENALTY),
-            new Rule("ong_to_un", "ong", "un", DEFAULT_PENALTY)
+            new Rule("ing_to_in", "ing", "in", DEFAULT_PENALTY)
     ));
 
     private FuzzyPinyinRules() {}

@@ -47,20 +47,10 @@ public final class FuzzyPinyinEngine {
 
     /** Generate one-rule variants for a complete T9 digit string. */
     public static List<FuzzyVariant> expandT9(String digits) {
-        return expand(digits, true, false);
-    }
-
-    /** Native T9 already handles en/eng and in/ing in one lattice pass. */
-    static List<FuzzyVariant> expandT9Fallback(String digits) {
-        return expand(digits, true, true);
+        return expand(digits, true);
     }
 
     private static List<FuzzyVariant> expand(String input, boolean t9) {
-        return expand(input, t9, false);
-    }
-
-    private static List<FuzzyVariant> expand(String input, boolean t9,
-                                             boolean fallbackOnly) {
         if (input == null || input.isEmpty()) return Collections.emptyList();
         LinkedHashMap<String, FuzzyVariant> unique = new LinkedHashMap<>();
         int chunkStart = 0;
@@ -68,7 +58,7 @@ public final class FuzzyPinyinEngine {
             if (i != input.length() && input.charAt(i) != '\'') continue;
             if (i > chunkStart) {
                 String chunk = input.substring(chunkStart, i);
-                addChunkVariants(input, chunk, chunkStart, t9, fallbackOnly, unique);
+                addChunkVariants(input, chunk, chunkStart, t9, unique);
             }
             chunkStart = i + 1;
         }
@@ -76,7 +66,7 @@ public final class FuzzyPinyinEngine {
     }
 
     private static void addChunkVariants(String original, String chunk, int offset,
-                                         boolean t9, boolean fallbackOnly,
+                                         boolean t9,
                                          LinkedHashMap<String, FuzzyVariant> out) {
         Set<String> syllableKeys = t9 ? T9_SYLLABLE_KEYS : PINYIN_SYLLABLE_KEYS;
         int n = chunk.length();
@@ -111,12 +101,6 @@ public final class FuzzyPinyinEngine {
         // order rather than giving each enabled fuzzy pair a fair chance.
         List<List<Map.Entry<String, FuzzyVariant>>> byRule = new ArrayList<>();
         for (FuzzyPinyinRules.Rule rule : FuzzyPinyinRules.all()) {
-            if (fallbackOnly && (rule.id.equals("en_to_eng")
-                    || rule.id.equals("eng_to_en")
-                    || rule.id.equals("in_to_ing")
-                    || rule.id.equals("ing_to_in"))) {
-                continue;
-            }
             LinkedHashMap<String, FuzzyVariant> ruleVariants = new LinkedHashMap<>();
             for (String sourceSyllable : SYLLABLES) {
                 if (!sourceSyllable.endsWith(rule.from)) continue;

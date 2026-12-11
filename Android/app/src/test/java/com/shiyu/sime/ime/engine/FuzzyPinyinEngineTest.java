@@ -12,53 +12,19 @@ import java.util.Set;
 
 public class FuzzyPinyinEngineTest {
 
-    @Test
-    public void expandsUnOngInBothDirections() {
-        assertTrue(values(FuzzyPinyinEngine.expandPinyin("zhongguo")).contains("zhunguo"));
-        assertTrue(values(FuzzyPinyinEngine.expandPinyin("zhunguo")).contains("zhongguo"));
-        assertTrue(values(FuzzyPinyinEngine.expandPinyin("long")).contains("lun"));
-        assertTrue(values(FuzzyPinyinEngine.expandPinyin("lun")).contains("long"));
-    }
-
-    @Test
-    public void t9UnOngVariantsMapBackToTheOriginalKeyLength() {
-        FuzzyVariant zhongToZhun = null;
-        for (FuzzyVariant v : FuzzyPinyinEngine.expandT9("94664")) {
-            if ("9486".equals(v.value) && v.matchesTargetUnits("zhun", 0)) {
-                zhongToZhun = v;
-                break;
-            }
-        }
-        assertTrue(zhongToZhun != null);
-        assertEquals(5, zhongToZhun.mapConsumed(4));
-        assertEquals("zhong", zhongToZhun.restoreUnits("zhun"));
-
-        FuzzyVariant zhunToZhong = null;
-        for (FuzzyVariant v : FuzzyPinyinEngine.expandT9("9486")) {
-            if ("94664".equals(v.value) && v.matchesTargetUnits("zhong", 0)) {
-                zhunToZhong = v;
-                break;
-            }
-        }
-        assertTrue(zhunToZhong != null);
-        assertEquals(4, zhunToZhong.mapConsumed(5));
-        assertEquals("zhun", zhunToZhong.restoreUnits("zhong"));
-    }
-
-    @Test
-    public void nativeT9FallbackExcludesAlreadyNativeEnIngRules() {
-        for (FuzzyVariant v : FuzzyPinyinEngine.expandT9Fallback("9464")) {
-            assertFalse(v.ruleId.equals("en_to_eng"));
-            assertFalse(v.ruleId.equals("eng_to_en"));
-            assertFalse(v.ruleId.equals("in_to_ing"));
-            assertFalse(v.ruleId.equals("ing_to_in"));
-        }
-    }
-
     private static Set<String> values(List<FuzzyVariant> variants) {
         Set<String> out = new HashSet<>();
         for (FuzzyVariant variant : variants) out.add(variant.value);
         return out;
+    }
+
+    @Test
+    public void onlyEnEngAndInIngRulesAreEnabled() {
+        assertEquals(4, FuzzyPinyinRules.all().size());
+        assertEquals("en_to_eng", FuzzyPinyinRules.all().get(0).id);
+        assertEquals("eng_to_en", FuzzyPinyinRules.all().get(1).id);
+        assertEquals("in_to_ing", FuzzyPinyinRules.all().get(2).id);
+        assertEquals("ing_to_in", FuzzyPinyinRules.all().get(3).id);
     }
 
     @Test

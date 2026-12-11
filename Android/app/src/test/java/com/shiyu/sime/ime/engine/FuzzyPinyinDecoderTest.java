@@ -162,43 +162,6 @@ public class FuzzyPinyinDecoderTest {
         assertEquals(8, match.consumed);
     }
 
-    @Test
-    public void nativeT9PathAddsJavaFallbackForUnOngWithoutRepeatingEnIng() {
-        FuzzyPinyinDecoder.nativeT9Fuzzy = true;
-        final java.util.List<String> queries = new java.util.ArrayList<>();
-        Decoder stub = new Decoder() {
-            @Override public DecodeResult[] decodeSentence(String pinyin, int limit) {
-                return new DecodeResult[0];
-            }
-            @Override public DecodeResult[] decodeNumSentence(String start, String digits, int limit) {
-                queries.add(digits);
-                if ("9486".equals(digits)) {
-                    return new DecodeResult[] {
-                            new DecodeResult("中", "zhun", 4, new int[] {1}, -1f)
-                    };
-                }
-                return new DecodeResult[0];
-            }
-            @Override public DecodeResult[] nextTokens(int[] context, int limit, boolean enOnly) {
-                return new DecodeResult[0];
-            }
-            @Override public DecodeResult[] getTokens(String prefix, int limit, boolean enOnly) {
-                return new DecodeResult[0];
-            }
-            @Override public String[] t9PinyinSyllables(String digits, int limit) {
-                return new String[0];
-            }
-            @Override public int contextSize() { return 2; }
-        };
-
-        DecodeResult[] results = new FuzzyPinyinDecoder(stub).decodeNumSentence("", "94664", 10);
-        DecodeResult match = find(results, "中");
-        assertTrue("un/ong T9 fallback candidate should be returned", match != null);
-        assertEquals("zhong", match.units);
-        assertEquals(5, match.consumed);
-        assertTrue("the transformed un query must be issued", queries.contains("9486"));
-    }
-
     private static DecodeResult find(DecodeResult[] results, String text) {
         for (DecodeResult result : results) {
             if (text.equals(result.text)) return result;

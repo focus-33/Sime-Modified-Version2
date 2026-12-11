@@ -15,10 +15,7 @@ import java.util.Set;
 public final class FuzzyPinyinDecoder implements Decoder {
     private static final int MAX_FUZZY_RESULTS = 6;
     private static final int MAX_T9_QUERIES = 8;
-    /**
-     * The native T9 lattice handles en/eng and in/ing in one decode. When enabled,
-     * only the additional un/ong family uses Java-side variant queries.
-     */
+    /** Native T9 lattice handles both enabled fuzzy pairs in one decode. */
     static volatile boolean nativeT9Fuzzy = true;
     private final Decoder base;
 
@@ -67,7 +64,7 @@ public final class FuzzyPinyinDecoder implements Decoder {
         Map<String, DecodeResult[]> t9QueryCache = new HashMap<>();
         int prefixUnitsLength = startUnitsLength;
         List<FuzzyVariant> t9Variants = nativeT9Fuzzy
-                ? FuzzyPinyinEngine.expandT9Fallback(nums)
+                ? java.util.Collections.<FuzzyVariant>emptyList()
                 : FuzzyPinyinEngine.expandT9(nums);
         for (FuzzyVariant v : t9Variants) {
             DecodeResult[] found = t9QueryCache.get(v.value);
