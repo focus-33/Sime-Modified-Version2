@@ -41,7 +41,7 @@ jobs:
             printf '%s\n' '966422946826482654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 1: fixed first syllable zong ==='
-            printf '%s\n' 'zong2294682654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
+            printf '%s\n' 'zong22946826482654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 1: direct pinyin ==='
             printf '%s\n' "zong'ba'xin'tao'huan'jiu'fu" | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 100 -e 23
