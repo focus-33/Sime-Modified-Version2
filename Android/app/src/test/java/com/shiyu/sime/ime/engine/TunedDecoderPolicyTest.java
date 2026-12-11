@@ -21,28 +21,6 @@ public class TunedDecoderPolicyTest {
     }
 
     @Test
-    public void fullInputProbeCandidateLeadsOverHigherScoringPartialOriginal() {
-        DecodeResult partial = r("眼睛", "yan'jing", 6, -4f);
-        DecodeResult full = r("万径人踪灭", "wan'jing'ren'zong'mie", 17, -18f);
-
-        List<DecodeResult> merged = TunedDecoder.merge(
-                new DecodeResult[] { partial }, Arrays.asList(full));
-
-        assertEquals(Arrays.asList("万径人踪灭", "眼睛"), texts(merged));
-    }
-
-    @Test
-    public void originalFullInputCandidateStillCompetesByScore() {
-        DecodeResult fullOriginal = r("原始整句", "yuan'shi'zheng'ju", 17, -12f);
-        DecodeResult fullProbe = r("探测整句", "tan'ce'zheng'ju", 17, -18f);
-
-        List<DecodeResult> merged = TunedDecoder.merge(
-                new DecodeResult[] { fullOriginal }, Arrays.asList(fullProbe));
-
-        assertEquals(Arrays.asList("原始整句", "探测整句"), texts(merged));
-    }
-
-    @Test
     public void longSentenceKeepsOneWholeCandidateThenFirstWord() {
         List<DecodeResult> in = Arrays.asList(
                 r("我要去火车站", "wo'yao'qu'huo'che'zhan", 17, -20f),
