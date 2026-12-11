@@ -972,6 +972,13 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
                 if (!relevant) continue;
                 std::u32string token = ToText(edge);
                 const std::string text = TextFromU32(token);
+                // Keep only edges whose emitted text is part of the target.
+                // This avoids flooding logcat with every character sharing
+                // one of the target's pinyin syllables.
+                if (text.empty()
+                    || std::string_view("万径人踪灭").find(text) == std::string_view::npos) {
+                    continue;
+                }
                 __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
                     "edge phase=%s col=%zu span=%zu-%zu text=%s pieces=%s id=%u penalty=%.3f flags=%d%d%d",
                     phase, col, edge.start, edge.end, text.c_str(), pieces.data(),
@@ -1044,11 +1051,12 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
                     best_text = std::move(compact);
                 }
             }
-            if (best_prefix > 0 || col == 0 || col == total + 1) {
-                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
-                    "column=%zu states=%zu target_prefix_bytes=%zu prefix=%s",
-                    col, states.size(), best_prefix, best_text.c_str());
-            }
+            // Emit every column, including the first column where the
+            // target prefix disappears. There are only 19 columns for this
+            // diagnostic input, so this remains compact and decisive.
+            __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                "column=%zu states=%zu target_prefix_bytes=%zu prefix=%s",
+                col, states.size(), best_prefix, best_text.c_str());
         }
     }
 #endif
