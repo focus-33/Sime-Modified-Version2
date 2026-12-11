@@ -2010,6 +2010,7 @@ public class InputKernel {
         // probe legal first-syllable alternatives. Exact learned matches are already appended
         // below, so probing them again only repeats expensive native decodes.
         if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !digits.isEmpty()
+                && digits.indexOf('\'') < 0
                 && !privateField && learnedSentenceStore != null
                 && exactLearnedEntries.isEmpty() && learnedSentenceStore.hasEntries()) {
             raw = probeT9FirstSyllableAlternatives(
@@ -2328,7 +2329,7 @@ public class InputKernel {
 
         if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             pinyinAlts = computePinyinAltsFromRaw(
-                    raw, countSyllables(start), digits.length(), digits,
+                    raw, countSyllables(start), altDigits.length(), altDigits,
                     t9SyllableAlternatives);
         } else {
             pinyinAlts = Collections.emptyList();
@@ -2915,7 +2916,9 @@ public class InputKernel {
             if (segs.length <= startSyllables) continue;
             String nextSyl = segs[startSyllables];
             if (nextSyl.isEmpty()) continue;
-            if (nextSyl.length() > maxDigits) continue;  // tail-expanded
+            String nextCode = encodeT9(nextSyl);
+            if (nextSyl.length() > maxDigits || nextCode.isEmpty()
+                    || !digits.startsWith(nextCode)) continue;  // outside first group
             // If the segment appears literally in the decoded text, it
             // was committed as-is (English / brand name like "iPhone")
             // rather than as pinyin converted to hanzi — skip it.
@@ -2928,7 +2931,9 @@ public class InputKernel {
             for (String syl : nativeSyllables) {
                 if (seen.size() >= MAX_PINYIN_ALTS) break;
                 if (syl == null || syl.isEmpty()) continue;
-                if (syl.length() > maxDigits) continue;
+                String code = encodeT9(syl);
+                if (syl.length() > maxDigits || code.isEmpty()
+                        || !digits.startsWith(code)) continue;
                 if (!seen.containsKey(syl)) {
                     seen.put(syl, new PinyinAlt(syl, syl, syl.length()));
                 }
