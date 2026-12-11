@@ -329,7 +329,7 @@ public class InputKernelTest {
         kernel.onKey(SimeKey.clear());
         decoder.putNumSentence("", "54244", r("屐齿", "ji'chi", 6));
         decoder.putNumSentence("ji", "244", r("屐齿", "ji'chi", 6));
-        decoder.putNumSentence("ji'chi", "", r("屐齿", "ji'chi", 6));
+        decoder.putNumSentence("ji'chi", "", rn("屐齿", "ji'chi", 6, 100));
         decoder.putT9PinyinSyllables("54244", "ji");
         decoder.putT9PinyinSyllables("244", "chi");
         for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
