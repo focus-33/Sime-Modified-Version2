@@ -475,7 +475,13 @@ public class InputKernel {
             for (DecodeResult r : raw) {
                 if (r == null || r.text == null || r.text.isEmpty() || r.units == null) continue;
                 if (tuning != null && tuning.isBlocked(r.text)) continue;
-                int consumed = r.consumed + startStripped;
+                int consumedDigits = Math.max(0, r.consumed - start.length());
+                int rawDigitSpan = t9RawDigitSpan(
+                        state.buffer.substring(Math.max(state.selectedLength(), state.lettersEnd)),
+                        consumedDigits);
+                if (rawDigitSpan < 0) continue;
+                int consumed = r.consumed + startStripped
+                        + rawDigitSpan - consumedDigits;
                 if (consumed <= consumedRun) continue;           // must go beyond the tapped part
                 String[] units = r.units.split("'");
                 if (units.length <= k) continue;
