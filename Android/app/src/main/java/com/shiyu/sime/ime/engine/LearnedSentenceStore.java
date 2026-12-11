@@ -17,6 +17,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.io.UnsupportedEncodingException;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,9 @@ public final class LearnedSentenceStore {
 
     private final File file;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    /** Secondary lookup tables used by the per-keystroke learned-candidate queries. */
+    private final Map<String, List<Entry>> entriesByLayoutCode = new HashMap<>();
+    private final Map<String, List<Entry>> entriesByLayoutPinyin = new HashMap<>();
     private int importBatchDepth;
     private boolean importBatchDirty;
 
@@ -85,6 +89,7 @@ public final class LearnedSentenceStore {
         importBatchDepth--;
         if (importBatchDepth == 0 && importBatchDirty) {
             trim();
+            rebuildIndexes();
             importBatchDirty = false;
             save();
         }
@@ -95,6 +100,7 @@ public final class LearnedSentenceStore {
             importBatchDirty = true;
         } else {
             trim();
+            rebuildIndexes();
             save();
         }
     }
@@ -123,6 +129,7 @@ public final class LearnedSentenceStore {
     /** [PD-V7] Forget every learned sentence. */
     public synchronized void clear() {
         entries.clear();
+        rebuildIndexes();
         save();
     }
 
@@ -137,7 +144,10 @@ public final class LearnedSentenceStore {
                 removed++;
             }
         }
-        if (removed > 0) save();
+        if (removed > 0) {
+            rebuildIndexes();
+            save();
+        }
         return removed;
     }
 
@@ -162,9 +172,11 @@ public final class LearnedSentenceStore {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(code)) return found;
         String normalizedCode = code.replace("'", "").toLowerCase();
-        for (Entry e : entries.values()) {
-            if (e.uses >= MIN_EXACT_USES
-                    && layout.equals(e.layout) && normalizedCode.equals(e.code)) found.add(e);
+        List<Entry> indexed = entriesByLayoutCode.get(indexKey(layout, normalizedCode));
+        if (indexed != null) {
+            for (Entry e : indexed) {
+                if (e.uses >= MIN_EXACT_USES) found.add(e);
+            }
         }
         final long now = System.currentTimeMillis();
         found.sort((a, b) -> LearningWeight.compareDescending(
@@ -183,10 +195,11 @@ public final class LearnedSentenceStore {
                                                  int minUses, int limit) {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(typedCode)) return found;
-        for (Entry e : entries.values()) {
-            if (!layout.equals(e.layout) || e.code == null) continue;
-            if (e.uses < minUses || e.code.length() >= typedCode.length()) continue;
-            if (typedCode.startsWith(e.code)) found.add(e);
+        for (int end = 1; end < typedCode.length(); end++) {
+            List<Entry> indexed = entriesByLayoutCode.get(
+                    indexKey(layout, typedCode.substring(0, end)));
+            if (indexed == null) continue;
+            for (Entry e : indexed) if (e.uses >= minUses) found.add(e);
         }
         final long now = System.currentTimeMillis();
         found.sort((a, b) -> {
@@ -206,10 +219,11 @@ public final class LearnedSentenceStore {
                                                  int minUses, int limit) {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(typedCode)) return found;
-        for (Entry e : entries.values()) {
-            if (!layout.equals(e.layout) || e.code == null) continue;
-            if (e.uses < minUses || e.code.length() >= typedCode.length()) continue;
-            if (typedCode.endsWith(e.code)) found.add(e);
+        for (int start = 1; start < typedCode.length(); start++) {
+            List<Entry> indexed = entriesByLayoutCode.get(
+                    indexKey(layout, typedCode.substring(start)));
+            if (indexed == null) continue;
+            for (Entry e : indexed) if (e.uses >= minUses) found.add(e);
         }
         final long now = System.currentTimeMillis();
         found.sort((a, b) -> {
@@ -227,9 +241,9 @@ public final class LearnedSentenceStore {
         List<Entry> found = new ArrayList<>();
         if (empty(layout) || empty(compact)) return found;
         String wanted = compact.replace("'", "").toLowerCase();
-        for (Entry e : entries.values()) {
-            if (e.uses < MIN_EXACT_USES || !layout.equals(e.layout) || e.pinyin == null) continue;
-            if (wanted.equals(e.pinyin.replace("'", "").toLowerCase())) found.add(e);
+        List<Entry> indexed = entriesByLayoutPinyin.get(indexKey(layout, wanted));
+        if (indexed != null) {
+            for (Entry e : indexed) if (e.uses >= MIN_EXACT_USES) found.add(e);
         }
         final long now = System.currentTimeMillis();
         found.sort((a, b) -> LearningWeight.compareDescending(
@@ -289,6 +303,7 @@ public final class LearnedSentenceStore {
                 text, uses, System.currentTimeMillis()));
         LearningDiagnostics.record("java_sentence_learned");
         trim();
+        rebuildIndexes();
         save();
     }
 
@@ -354,6 +369,31 @@ public final class LearnedSentenceStore {
             // Start empty if the learning file cannot be read.
         }
         trim();
+        rebuildIndexes();
+    }
+
+    private static String indexKey(String layout, String value) {
+        return layout + '\u0000' + value;
+    }
+
+    /** Rebuilt only after mutations; key processing uses direct indexed lookups. */
+    private void rebuildIndexes() {
+        entriesByLayoutCode.clear();
+        entriesByLayoutPinyin.clear();
+        for (Entry entry : entries.values()) {
+            addToIndex(entriesByLayoutCode, indexKey(entry.layout, entry.code), entry);
+            addToIndex(entriesByLayoutPinyin,
+                    indexKey(entry.layout, entry.pinyin.replace("'", "").toLowerCase()), entry);
+        }
+    }
+
+    private static void addToIndex(Map<String, List<Entry>> index, String key, Entry entry) {
+        List<Entry> list = index.get(key);
+        if (list == null) {
+            list = new ArrayList<>();
+            index.put(key, list);
+        }
+        list.add(entry);
     }
 
     private void save() {
