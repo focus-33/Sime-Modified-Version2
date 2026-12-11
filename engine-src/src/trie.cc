@@ -4,6 +4,10 @@
 #include <cstring>
 #include <unordered_set>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 namespace trie {
 
 // --- DoubleArray ---
@@ -397,7 +401,11 @@ std::vector<SearchResult> DoubleArray::PrefixSearchT9(
     constexpr std::size_t MaxT9Digits = 24;
     const std::size_t ndigits = std::min(digits.size(), MaxT9Digits);
 
+    const bool trace_target = digits == "92654647369664643";
     std::vector<PinyinState> states = {{0, 0, false}};
+#ifdef __ANDROID__
+    if (trace_target) __android_log_print(ANDROID_LOG_INFO, "SimeT9Trace", "begin dat_size=%zu max_num=%zu", size_, max_num);
+#endif
     std::unordered_set<uint64_t> seen;
 
     auto record_matches = [&](std::size_t input_len) {
@@ -436,8 +444,29 @@ std::vector<SearchResult> DoubleArray::PrefixSearchT9(
             }
         }
         std::erase_if(states, [](const PinyinState& s) { return s.fuzzy; });
+#ifdef __ANDROID__
+        if (trace_target) __android_log_print(ANDROID_LOG_INFO, "SimeT9Trace", "step=%zu digit=%c states=%zu%s", i + 1, digits[i], states.size(), states.size() >= 512 ? " CAP_REACHED" : "");
+#endif
         record_matches(i + 1);
     }
+#ifdef __ANDROID__
+    if (trace_target) {
+        std::size_t target_pos = 0;
+        bool target_path = true;
+        const char* target = "wan'jing'ren'zong'mie";
+        for (const char* p = target; *p; ++p) {
+            target_pos = TryChild(target_pos, static_cast<uint8_t>(*p));
+            if (target_pos == SIZE_MAX) { target_path = false; break; }
+        }
+        bool target_alive = false;
+        if (target_path) {
+            for (const auto& state : states) {
+                if (state.pos == target_pos) { target_alive = true; break; }
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, "SimeT9Trace", "end states=%zu results=%zu target_path=%d target_alive=%d target_pos=%zu", states.size(), results.size(), target_path ? 1 : 0, target_alive ? 1 : 0, target_path ? target_pos : 0);
+    }
+#endif
     return results;
 }
 
