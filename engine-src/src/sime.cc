@@ -1035,9 +1035,9 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
                 std::string compact;
                 compact.reserve(text.size());
                 for (char ch : text) {
-                    if (ch != ' ' && ch != '\\t' && ch != '\\n') compact.push_back(ch);
+                    if (ch != ' ' && ch != '\t' && ch != '\n') compact.push_back(ch);
                 }
-                if (compact.size() <=  std::string_view("万径人踪灭").size()
+                if (compact.size() <= std::string_view("万径人踪灭").size()
                         && compact.size() > best_prefix
                         && std::string_view("万径人踪灭").substr(0, compact.size()) == compact) {
                     best_prefix = compact.size();
