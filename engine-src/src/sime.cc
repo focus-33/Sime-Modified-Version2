@@ -1623,6 +1623,22 @@ State Sime::InitialState(const std::vector<TokenID>& context) const {
 
 void Sime::Process(std::vector<Node>& net,
                    bool contextual_t9_pruning) const {
+#ifdef __ANDROID__
+    auto trace_state_text = [&](const State& state) {
+        std::vector<Link> path;
+        const State* current = &state;
+        while (current && current->backtrace_state) {
+            const State* prev = current->backtrace_state;
+            Link link{prev->now, current->now, current->backtrace_token,
+                      current->backtrace_pieces};
+            link.user = current->backtrace_user;
+            path.push_back(link);
+            current = prev;
+        }
+        std::reverse(path.begin(), path.end());
+        return ExtractText(path);
+    };
+#endif
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
@@ -1660,6 +1676,16 @@ void Sime::Process(std::vector<Node>& net,
             // language-model state first, then keep the best NodeSize edges
             // per span. This avoids context-free PruneNode decisions that can
             // discard a low-unigram but highly suitable continuation.
+#ifdef __ANDROID__
+            const bool trace_wan_state =
+                col == 3 && trace_state_text(value) == "万";
+            if (trace_wan_state) {
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "wan_state score=%.5f pos_hash=%zu",
+                    static_cast<double>(value.score),
+                    std::hash<Scorer::Pos>{}(value.pos));
+            }
+#endif
             std::vector<std::vector<State>> by_span(net.size() - col);
             for (const auto& word : column.es) {
                 if (word.user >= 0) {  // [PD-V31] never competes for the per-span NodeSize slots
@@ -1685,8 +1711,64 @@ void Sime::Process(std::vector<Node>& net,
                     next_cost, word.end, cur_pos, &value, word.id, word.pieces);
             }
 
-            for (auto& candidates : by_span) {
+#ifdef __ANDROID__
+            std::size_t trace_jing_span = 0;
+            std::size_t trace_jing_rank = 0;
+            float_t trace_jing_cost = 0.0;
+            bool trace_jing_found = false;
+            if (trace_wan_state) {
+                for (const auto& word : column.es) {
+                    if (word.id == 66902 && word.start == 3 && word.end == 7) {
+                        trace_jing_found = true;
+                        trace_jing_span = word.end - col;
+                        Scorer::Pos p = value.pos;
+                        Scorer::Pos next{};
+                        trace_jing_cost = value.score
+                            + scorer_.ScoreMove(p, word.id, next)
+                            + word.penalty;
+                        break;
+                    }
+                }
+                if (trace_jing_found) {
+                    const auto& candidates = by_span[trace_jing_span];
+                    trace_jing_rank = static_cast<std::size_t>(std::count_if(
+                        candidates.begin(), candidates.end(),
+                        [&](const State& s) { return s.score < trace_jing_cost; }));
+                    __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                        "wan_jing_before span=%zu candidates=%zu target_cost=%.5f rank=%zu NodeSize=%zu",
+                        trace_jing_span, candidates.size(),
+                        static_cast<double>(trace_jing_cost), trace_jing_rank,
+                        static_cast<std::size_t>(NodeSize));
+                } else {
+                    __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                        "wan_jing_edge_not_seen_in_Process");
+                }
+            }
+#endif
+            for (std::size_t span_index = 0;
+                 span_index < by_span.size(); ++span_index) {
+                auto& candidates = by_span[span_index];
                 if (candidates.empty()) continue;
+#ifdef __ANDROID__
+                if (trace_wan_state && trace_jing_found
+                        && span_index == trace_jing_span) {
+                    std::partial_sort(
+                        candidates.begin(),
+                        candidates.begin() + static_cast<std::ptrdiff_t>(
+                            std::min<std::size_t>(NodeSize, candidates.size())),
+                        candidates.end());
+                    const bool survives_span = std::any_of(
+                        candidates.begin(),
+                        candidates.begin() + static_cast<std::ptrdiff_t>(
+                            std::min<std::size_t>(NodeSize, candidates.size())),
+                        [](const State& s) { return s.backtrace_token == 66902; });
+                    __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                        "wan_jing_after_span survives=%d kept=%zu",
+                        survives_span ? 1 : 0,
+                        std::min<std::size_t>(NodeSize, candidates.size()));
+                    candidates.resize(std::min<std::size_t>(NodeSize, candidates.size()));
+                } else
+#endif
                 if (candidates.size() > NodeSize) {
                     std::partial_sort(
                         candidates.begin(),
@@ -1696,6 +1778,21 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 for (const auto& candidate : candidates) {
                     net[candidate.now].states.Insert(candidate);
+#ifdef __ANDROID__
+                    if (trace_wan_state && trace_jing_found
+                            && candidate.backtrace_token == 66902) {
+                        const auto dest = net[candidate.now].states.GetStates();
+                        const bool inserted = std::any_of(
+                            dest.begin(), dest.end(),
+                            [&](const State& s) {
+                                return s.backtrace_state == &value
+                                    && s.backtrace_token == 66902;
+                            });
+                        __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                            "wan_jing_after_insert present=%d dest_states=%zu",
+                            inserted ? 1 : 0, dest.size());
+                    }
+#endif
                 }
             }
         }
