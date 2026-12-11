@@ -1,6 +1,8 @@
 package com.shiyu.sime.ime;
 
 import com.shiyu.sime.ime.engine.DecodeResult;
+import com.shiyu.sime.ime.engine.FuzzyPinyinEngine;
+import com.shiyu.sime.ime.engine.PinyinSyllables;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.LearningDiagnostics;
@@ -322,15 +324,25 @@ public class InputKernel {
         for (DecodeResult r : decoder.decodeNumSentence(joined, "", 0)) {
             if (r == null || r.text == null || r.text.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(r.text)) continue;
+            String[] decodedSyllables = splitConfirmedPinyin(
+                    r.units == null ? "" : r.units.toLowerCase(java.util.Locale.ROOT));
             int count = r.text.codePointCount(0, r.text.length());
-            if (count == k && r.consumed == joined.length()) {
+            // A manually confirmed run may be re-segmented only as a last resort:
+            // every resulting syllable must be a native dictionary word, and the
+            // complete reading must be one native dictionary token. This prevents
+            // arbitrary character/word synthesis from otherwise legal syllables.
+            if (count == decodedSyllables.length && r.consumed == joined.length()
+                    && isNativeDictionaryToken(r)
+                    && matchesManualReading(run, decodedSyllables)) {
                 if (seenTexts.add(r.text)) {
-                    words.add(new DecodeResult(r.text, joined, consumedRun, r.tokenIds,
+                    words.add(new DecodeResult(r.text, r.units, consumedRun, r.tokenIds,
                             r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
-            } else if (count == 1 && r.consumed == run[0].length()) {
+            } else if (count == 1 && r.consumed == run[0].length()
+                    && isNativeDictionaryToken(r)
+                    && matchesManualReading(new String[] {run[0]}, decodedSyllables)) {
                 if (seenTexts.add(r.text)) {
-                    chars.add(new DecodeResult(r.text, run[0], consumedFirst, r.tokenIds,
+                    chars.add(new DecodeResult(r.text, r.units, consumedFirst, r.tokenIds,
                             r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             }
@@ -2435,6 +2447,89 @@ public class InputKernel {
         }
     }
 
+
+    private static boolean isNativeDictionaryToken(DecodeResult result) {
+        return result != null && result.tokenIds != null
+                && result.tokenIds.length == 1 && !result.containsPersonalWord;
+    }
+
+    /**
+     * A syllable is independently valid only when the native dictionary can
+     * return a single-token reading for it. Fuzzy en/eng and in/ing matches
+     * are accepted through the same variant rules as normal decoding.
+     */
+    private boolean hasNativeSyllableWord(String syllable) {
+        if (syllable == null || syllable.isEmpty()
+                || !PinyinSyllables.isSyllable(syllable)) return false;
+        DecodeResult[] found = decoder.decodeSentence(syllable, 16);
+        if (found == null) return false;
+        for (DecodeResult result : found) {
+            if (!isNativeDictionaryToken(result) || result.units == null) continue;
+            String[] units = splitConfirmedPinyin(
+                    result.units.toLowerCase(java.util.Locale.ROOT));
+            if (units.length == 1 && fuzzySyllableEquivalent(syllable, units[0])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean fuzzySyllableEquivalent(String left, String right) {
+        if (left == null || right == null) return false;
+        String a = left.toLowerCase(java.util.Locale.ROOT);
+        String b = right.toLowerCase(java.util.Locale.ROOT);
+        if (a.equals(b)) return true;
+        for (com.shiyu.sime.ime.engine.FuzzyVariant variant
+                : FuzzyPinyinEngine.expandPinyin(a)) {
+            if (b.equals(variant.value)) return true;
+        }
+        for (com.shiyu.sime.ime.engine.FuzzyVariant variant
+                : FuzzyPinyinEngine.expandPinyin(b)) {
+            if (a.equals(variant.value)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Match the user's manually selected syllables against a dictionary
+     * reading. Prefer one-to-one syllable matches (including fuzzy pairs).
+     * A selected segment may be split only if it has no native syllable-word
+     * entry of its own, the split fully covers its letters, every resulting
+     * syllable is independently present in the native dictionary, and the
+     * caller has already verified that the combined result is one native token.
+     */
+    private boolean matchesManualReading(String[] selected, String[] decoded) {
+        return matchesManualReading(selected, 0, decoded, 0);
+    }
+
+    private boolean matchesManualReading(String[] selected, int selectedIndex,
+            String[] decoded, int decodedIndex) {
+        if (selectedIndex == selected.length) return decodedIndex == decoded.length;
+        if (decodedIndex >= decoded.length) return false;
+
+        String typed = selected[selectedIndex].toLowerCase(java.util.Locale.ROOT);
+        if (fuzzySyllableEquivalent(typed, decoded[decodedIndex])
+                && hasNativeSyllableWord(typed)) {
+            if (matchesManualReading(selected, selectedIndex + 1,
+                    decoded, decodedIndex + 1)) return true;
+        }
+
+        // Longest valid syllable wins. Never split a selected segment that
+        // already has its own native dictionary syllable entry.
+        if (hasNativeSyllableWord(typed)) return false;
+
+        StringBuilder covered = new StringBuilder();
+        for (int end = decodedIndex; end < decoded.length; end++) {
+            String part = decoded[end].toLowerCase(java.util.Locale.ROOT);
+            if (!hasNativeSyllableWord(part)) break;
+            covered.append(part);
+            if (end - decodedIndex + 1 < 2) continue;
+            if (!fuzzySyllableEquivalent(typed, covered.toString())) continue;
+            if (matchesManualReading(selected, selectedIndex + 1,
+                    decoded, end + 1)) return true;
+        }
+        return false;
+    }
 
     private static String[] splitConfirmedPinyin(String pinyin) {
         if (pinyin == null || pinyin.isEmpty()) return new String[0];
