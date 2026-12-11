@@ -1691,6 +1691,7 @@ public class InputKernel {
         if (digits == null || letters == null) return;
         engineRunner.post(() -> {
             if (!isChineseLike()) return;
+            clearT9AppendAnchor();
             state.applyLetterPick(digits, letters, fallback);
             redecodeAndPublish();
         });
@@ -1701,6 +1702,7 @@ public class InputKernel {
             flushStaleDecode();
             if (index < 0 || index >= pinyinAlts.size()) return;
             if (!isChineseLike()) return;
+            clearT9AppendAnchor();
             PinyinAlt alt = pinyinAlts.get(index);
             while (state.lettersEnd < state.buffer.length()
                     && state.buffer.charAt(state.lettersEnd) == '\'') {
@@ -1718,6 +1720,7 @@ public class InputKernel {
     public void onFallbackLetterPick(char letter) {
         engineRunner.post(() -> {
             if (!isChineseLike()) return;
+            clearT9AppendAnchor();
             while (state.lettersEnd < state.buffer.length()
                     && state.buffer.charAt(state.lettersEnd) == '\'') {
                 state.lettersEnd++;
@@ -1779,6 +1782,7 @@ public class InputKernel {
             return;
         }
         DecodeResult c = candidates.get(index);
+        clearT9AppendAnchor();
         // A candidate tap is provisional until the entire composition is committed.
         // Remember the action boundary so backspace can discard every learning write
         // associated with this selection, without touching earlier confirmed segments.
