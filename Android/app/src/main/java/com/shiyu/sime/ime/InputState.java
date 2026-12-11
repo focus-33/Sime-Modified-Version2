@@ -156,8 +156,7 @@ public final class InputState {
         // syllable the separator is orphaned — absorb it so the next
         // decode sees a clean start without patching consumed elsewhere.
         int sel = selectedLength() + consumed;
-        while (sel < lettersEnd && sel < buffer.length()
-                && buffer.charAt(sel) == '\'') {
+        while (sel < buffer.length() && buffer.charAt(sel) == '\'') {
             consumed++;
             sel++;
         }
