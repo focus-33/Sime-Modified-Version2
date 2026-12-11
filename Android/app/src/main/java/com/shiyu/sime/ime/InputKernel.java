@@ -1035,6 +1035,7 @@ public class InputKernel {
                 continue;
             }
             nativeFull.add(candidate);
+            if (nativeFull.size() >= 4) break;
         }
         if (!nativeFull.isEmpty()) {
             activeT9AppendBaseDigits = state.buffer;
