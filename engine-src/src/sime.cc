@@ -23,7 +23,10 @@ namespace sime {
 namespace {
 
 constexpr std::size_t kGruPinyinCandidates = 10;
-constexpr std::size_t kGruT9Candidates = 12;
+// T9 sentence decoding exposes up to T9BeamSize (24) complete paths.
+// Score the entire available beam before selecting the final N-best result;
+// truncating to 12 here can discard a valid long-sentence path before GRU sees it.
+constexpr std::size_t kGruT9Candidates = 24;
 constexpr float_t kGruPinyinScale = 0.60;
 constexpr float_t kGruT9Scale = 0.72;
 
