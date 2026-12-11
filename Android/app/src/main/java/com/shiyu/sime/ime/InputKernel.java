@@ -2916,9 +2916,7 @@ public class InputKernel {
             if (segs.length <= startSyllables) continue;
             String nextSyl = segs[startSyllables];
             if (nextSyl.isEmpty()) continue;
-            String nextCode = encodeT9(nextSyl);
-            if (nextSyl.length() > maxDigits || nextCode.isEmpty()
-                    || !digits.startsWith(nextCode)) continue;  // outside first group
+            if (nextSyl.length() > maxDigits) continue;  // tail-expanded or beyond first group
             // If the segment appears literally in the decoded text, it
             // was committed as-is (English / brand name like "iPhone")
             // rather than as pinyin converted to hanzi — skip it.
