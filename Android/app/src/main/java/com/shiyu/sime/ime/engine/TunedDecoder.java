@@ -21,7 +21,8 @@ public final class TunedDecoder implements Decoder {
     private static final float SYLLABLE_KEY_PENALTY = 4.0f;
     /** Longest input for which first-syllable probing is done. */
     private static final int PROBE_MIN_DIGITS = 7;
-    private static final int PROBE_MAX_DIGITS = 14;
+    // Keep long T9 phrases covered; work remains bounded by PROBE_MAX distinct first syllables.
+    private static final int PROBE_MAX_DIGITS = 20;
     private static final int PROBE_MAX = 2;
     /**
      * Composed (multi-word) sentences below this average score per syllable
