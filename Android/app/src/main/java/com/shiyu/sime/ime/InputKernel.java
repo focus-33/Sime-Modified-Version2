@@ -1944,9 +1944,17 @@ public class InputKernel {
         // unchanged digit buffer added avoidable work to every T9 keystroke.
         String decodeDigits = chineseLayout == ChineseLayout.T9
                 ? digits.replace("'", "") : digits;
+        // The left strip offers syllables only from the first unfinished group.
+        // Skip a boundary immediately after a manually fixed pinyin prefix, but
+        // never let a T9 syllable alternative cross a user-inserted group edge.
+        int altStart = 0;
+        while (altStart < digits.length() && digits.charAt(altStart) == '\'') altStart++;
+        int altEnd = digits.indexOf('\'', altStart);
+        if (altEnd < 0) altEnd = digits.length();
+        String altDigits = digits.substring(altStart, altEnd);
         String[] t9SyllableAlternatives =
-                chineseLayout == ChineseLayout.T9 && !decodeDigits.isEmpty()
-                        ? decoder.t9PinyinSyllables(decodeDigits, MAX_PINYIN_ALTS)
+                chineseLayout == ChineseLayout.T9 && !altDigits.isEmpty()
+                        ? decoder.t9PinyinSyllables(altDigits, MAX_PINYIN_ALTS)
                         : new String[0];
         String start = bufferLetters;
         int startStripped = 0;
