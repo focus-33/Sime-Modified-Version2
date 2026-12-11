@@ -1005,6 +1005,89 @@ public class InputKernel {
     /** Learning-action boundary for each provisional HANZI_PICK, enabling exact undo. */
     private final List<Integer> candidateLearningCheckpoints = new ArrayList<>();
 
+    // A native, full-input T9 result from immediately before the user appended
+    // more digits. Keep this legal prefix stable and decode only the appended tail
+    // against it, rather than allowing a fresh whole-buffer segmentation to replace it.
+    private String activeT9AppendBaseDigits;
+    private List<DecodeResult> activeT9AppendBaseCandidates = Collections.emptyList();
+
+    private void clearT9AppendAnchor() {
+        activeT9AppendBaseDigits = null;
+        activeT9AppendBaseCandidates = Collections.emptyList();
+    }
+
+    private void captureT9AppendAnchor() {
+        if (activeT9AppendBaseDigits != null || chineseLayout != ChineseLayout.T9
+                || decodeStale || state.selectedLength() != 0 || state.lettersEnd != 0
+                || state.buffer.isEmpty() || state.buffer.indexOf('\'') >= 0) return;
+        List<DecodeResult> nativeFull = new ArrayList<>();
+        for (DecodeResult candidate : candidates) {
+            if (candidate == null || candidate.text == null || candidate.text.isEmpty()
+                    || candidate.units == null || candidate.units.isEmpty()
+                    || candidate.consumed != state.buffer.length()
+                    || candidate.tokenIds == null || candidate.tokenIds.length == 0
+                    || candidate.containsPersonalWord
+                    || !state.buffer.equals(encodeT9(candidate.units.replace("'", "")))) {
+                continue;
+            }
+            nativeFull.add(candidate);
+        }
+        if (!nativeFull.isEmpty()) {
+            activeT9AppendBaseDigits = state.buffer;
+            activeT9AppendBaseCandidates = nativeFull;
+        }
+    }
+
+    /**
+     * Extends the preceding native T9 path using only newly appended digits.
+     * Full native continuations are ranked first; when the tail is still
+     * incomplete, the previously valid native prefix remains selectable.
+     */
+    private DecodeResult[] prependT9AppendContinuations(
+            String digits, DecodeResult[] ordinary) {
+        if (activeT9AppendBaseDigits == null || digits == null
+                || !digits.startsWith(activeT9AppendBaseDigits)
+                || digits.indexOf('\'') >= 0
+                || activeT9AppendBaseDigits.isEmpty()) return ordinary;
+        String suffix = digits.substring(activeT9AppendBaseDigits.length());
+        if (suffix.isEmpty()) return ordinary;
+
+        List<DecodeResult> anchored = new ArrayList<>();
+        for (DecodeResult prefix : activeT9AppendBaseCandidates) {
+            DecodeResult[] continuations = decoder.decodeNumSentence(prefix.units, suffix,
+                    EXTRA_SENTENCES);
+            if (continuations == null) continue;
+            String prefixLetters = prefix.units.replace("'", "");
+            for (DecodeResult next : continuations) {
+                if (next == null || next.text == null || next.text.isEmpty()
+                        || next.units == null || next.units.isEmpty()
+                        || next.tokenIds == null || next.tokenIds.length == 0
+                        || next.containsPersonalWord
+                        || !next.text.startsWith(prefix.text)
+                        || !next.units.startsWith(prefix.units + "'")
+                        || !digits.equals(encodeT9(next.units.replace("'", "")))) {
+                    continue;
+                }
+                anchored.add(new DecodeResult(next.text, next.units, digits.length(),
+                        next.tokenIds, next.score, next.fuzzyMatchCount,
+                        next.fuzzyPenalty, false));
+            }
+        }
+        // Keep the prior dictionary-backed phrase available while the appended
+        // digits are only a partial syllable and cannot yet form a native word.
+        for (DecodeResult prefix : activeT9AppendBaseCandidates) {
+            anchored.add(new DecodeResult(prefix.text, prefix.units,
+                    activeT9AppendBaseDigits.length(), prefix.tokenIds,
+                    prefix.score, prefix.fuzzyMatchCount, prefix.fuzzyPenalty, false));
+        }
+        if (anchored.isEmpty()) return ordinary;
+        List<DecodeResult> merged = new ArrayList<>(anchored.size()
+                + (ordinary == null ? 0 : ordinary.length));
+        merged.addAll(anchored);
+        if (ordinary != null) Collections.addAll(merged, ordinary);
+        return merged.toArray(new DecodeResult[0]);
+    }
+
     // ===== Coalescing of rapid typing =====
     /**
      * Keys posted to the engine thread but not started yet. When more keys
@@ -1149,6 +1232,7 @@ public class InputKernel {
     }
 
     private void onKeyInternal(SimeKey key) {
+        if (key.type != KeyType.DIGIT) clearT9AppendAnchor();
         if (key.type == KeyType.WORD_TO_CHAR_CANDIDATE) {
             // The 250ms press gesture is only used to choose the phrase.
             // Once a phrase is selected, further holds cannot replace it.
@@ -1335,6 +1419,9 @@ public class InputKernel {
             fireCommitText(String.valueOf(c));
             return;
         }
+        // Capture the last complete native decode once, before the first
+        // appended digit. Rapidly queued digits share this same stable prefix.
+        captureT9AppendAnchor();
         // T9 digit: append to the end of the buffer (after any letters).
         state.buffer = state.buffer + c;
         state.cursor = state.buffer.length();
@@ -1872,6 +1959,13 @@ public class InputKernel {
             key.append(selection.consumed).append(';');
         }
         key.append('|');
+        if (activeT9AppendBaseDigits != null) {
+            appendCachePart(key, activeT9AppendBaseDigits);
+            for (DecodeResult candidate : activeT9AppendBaseCandidates) {
+                appendCachePart(key, candidate.text);
+                appendCachePart(key, candidate.units);
+            }
+        }
         for (Integer id : state.contextIds) key.append(id).append(',');
         key.append('|');
         for (int[] ids : selectionTokenIds) {
@@ -2084,9 +2178,16 @@ public class InputKernel {
             personalCandidates.addAll(0, anchored);
         }
 
+        // If the user appended digits to a complete native T9 result, first
+        // decode the new tail against that already-valid prefix. Keep ordinary
+        // whole-buffer results afterward as alternatives, not as replacements.
+        DecodeResult[] rawForPinyinAlts = raw;
+        DecodeResult[] candidateRaw = chineseLayout == ChineseLayout.T9 && start.isEmpty()
+                ? prependT9AppendContinuations(decodeDigits, raw) : raw;
+
         // Preserve native results and split manually confirmed syllables from ordinary LM results.
         DecodeResult lmFirst = null;
-        for (DecodeResult r : raw) {
+        for (DecodeResult r : candidateRaw) {
             String text = r.text != null ? r.text : "";
             if (text.isEmpty() || (tuning != null && tuning.isBlocked(text))) continue;
             int consumed = r.consumed + startStripped;
@@ -2131,8 +2232,8 @@ public class InputKernel {
         // decoder's surrounding text and replace only the learned span.
         List<DecodeResult> learnedInteriorCandidates = new ArrayList<>();
         if (chineseLayout == ChineseLayout.T9 && !privateField
-                && learnedSentenceStore != null && raw != null && !typedCode.isEmpty()) {
-            addLearnedInteriorWordCandidates(raw, typedCode, consumedInput,
+                && learnedSentenceStore != null && candidateRaw != null && !typedCode.isEmpty()) {
+            addLearnedInteriorWordCandidates(candidateRaw, typedCode, consumedInput,
                     learnedInteriorCandidates, memoryKeys);
         }
 
@@ -2329,7 +2430,7 @@ public class InputKernel {
 
         if (chineseLayout == ChineseLayout.T9 && !digits.isEmpty()) {
             pinyinAlts = computePinyinAltsFromRaw(
-                    raw, countSyllables(start), altDigits.length(), altDigits,
+                    rawForPinyinAlts, countSyllables(start), altDigits.length(), altDigits,
                     t9SyllableAlternatives);
         } else {
             pinyinAlts = Collections.emptyList();
@@ -3285,6 +3386,7 @@ public class InputKernel {
      */
     private void resetInput() {
         clearDecodeCache();
+        clearT9AppendAnchor();
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
@@ -3347,6 +3449,7 @@ public class InputKernel {
 
     private void resetAll() {
         clearDecodeCache();
+        clearT9AppendAnchor();
         state.reset();
         selectionTokenIds.clear();
         pendingContextChoices.clear();
