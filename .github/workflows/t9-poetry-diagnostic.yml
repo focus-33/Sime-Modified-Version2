@@ -78,10 +78,10 @@ jobs:
           {
             echo
             echo '=== personal-word edge test: poem one ==='
-            printf '%s\\n' '966422946826482654838' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
+            printf '%s\n' '966422946826482654838' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
             echo
             echo '=== personal-word edge test: poem two ==='
-            printf '%s\\n' '944224264946898624269468' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
+            printf '%s\n' '944224264946898624269468' | build-wide/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 8 -e 7
           } 2>&1 | tee -a poetry-diagnostic.txt
       - name: Decode the two poem inputs
         run: |
