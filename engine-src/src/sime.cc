@@ -1681,9 +1681,8 @@ void Sime::Process(std::vector<Node>& net,
                 col == 3 && trace_state_text(value) == "万";
             if (trace_wan_state) {
                 __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
-                    "wan_state score=%.5f pos_hash=%zu",
-                    static_cast<double>(value.score),
-                    std::hash<Scorer::Pos>{}(value.pos));
+                    "wan_state score=%.5f",
+                    static_cast<double>(value.score));
             }
 #endif
             std::vector<std::vector<State>> by_span(net.size() - col);
