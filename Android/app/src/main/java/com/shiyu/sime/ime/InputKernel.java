@@ -380,7 +380,10 @@ public class InputKernel {
         list.addAll(words);
         list.addAll(chars);
         list.addAll(continuations);
-        return list.isEmpty() ? null : list;
+        // Once the user has explicitly confirmed a syllable, an empty
+        // validated result is meaningful: do not fall back to ordinary decoder
+        // candidates that may have re-segmented that confirmed syllable.
+        return list;
     }
 
     /**
