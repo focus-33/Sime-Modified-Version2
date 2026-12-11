@@ -2570,24 +2570,26 @@ public class InputKernel {
 
     /** Longest-first complete segmentation; every selected part is a native word. */
     private List<String> greedyNativeSyllableSplit(String spelling) {
-        List<String> parts = new ArrayList<>();
-        int offset = 0;
-        while (offset < spelling.length()) {
-            String best = null;
-            int max = Math.min(6, spelling.length() - offset);
-            for (int length = max; length >= 1; length--) {
-                String candidate = spelling.substring(offset, offset + length);
-                if (PinyinSyllables.isSyllable(candidate)
-                        && hasNativeSyllableWord(candidate)) {
-                    best = candidate;
-                    break;
-                }
+        return greedyNativeSyllableSplit(spelling, 0);
+    }
+
+    private List<String> greedyNativeSyllableSplit(String spelling, int offset) {
+        if (offset == spelling.length()) return new ArrayList<>();
+        int max = Math.min(6, spelling.length() - offset);
+        for (int length = max; length >= 1; length--) {
+            String candidate = spelling.substring(offset, offset + length);
+            if (!PinyinSyllables.isSyllable(candidate)
+                    || !hasNativeSyllableWord(candidate)) continue;
+            // Longest first, but backtrack when it cannot lead to complete
+            // coverage. The first complete path is therefore the longest
+            // valid segmentation that consumes the entire selected segment.
+            List<String> tail = greedyNativeSyllableSplit(spelling, offset + length);
+            if (tail != null) {
+                tail.add(0, candidate);
+                return tail;
             }
-            if (best == null) return null;
-            parts.add(best);
-            offset += best.length();
         }
-        return parts;
+        return null;
     }
 
     private static String[] splitConfirmedPinyin(String pinyin) {
