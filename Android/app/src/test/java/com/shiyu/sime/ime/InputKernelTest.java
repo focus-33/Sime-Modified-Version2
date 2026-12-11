@@ -499,6 +499,37 @@ public class InputKernelTest {
     }
 
     @Test
+    public void learnedInteriorCompositionDoesNotDuplicateNativeSentence() throws Exception {
+        File file = File.createTempFile("sime-t9-interior-duplicate", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learn("T9_SIMPLIFIED", "54244", "ji'chi", "鸡翅");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        String digits = "9464" + "5426" + "54" + "244" + "946" + "2264" + "824";
+        String nativeText = "应怜鸡翅印苍苔";
+        String nativePinyin = "ying'lian'ji'chi'yin'cang'tai";
+        decoder.putT9PinyinSyllables(digits, "ying");
+        decoder.putNumSentence("ying", digits.substring(4),
+                r(nativeText, nativePinyin, digits.length()));
+
+        for (char d : digits.toCharArray()) kernel.onKey(SimeKey.digit(d));
+
+        int matches = 0;
+        for (DecodeResult candidate : candidates()) {
+            if (nativeText.equals(candidate.text) && candidate.consumed == digits.length()) {
+                matches++;
+            }
+        }
+        assertEquals("the learned interior path must not duplicate the native candidate",
+                1, matches);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void learningDoesNotDependOnHostCommitConfirmationCallback() throws Exception {
         File file = File.createTempFile("sime-callback", ".txt");
         //noinspection ResultOfMethodCallIgnored
