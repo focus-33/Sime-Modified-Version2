@@ -1989,9 +1989,12 @@ public class InputKernel {
             for (DecodeResult r : manualCandidates) if (r != lmFirst) out.add(r);
         } else {
             out.addAll(manualCandidates);
+            // Keep the native decoder's top result ahead of exact learned fallbacks.
+            // A single remembered selection must not override the current LM winner.
+            if (lmFirst != null && decoded.contains(lmFirst)) out.add(lmFirst);
         }
-        // Exact learned entries are promoted ahead of ordinary decoder guesses. Otherwise
-        // they can be present in the backing list but hidden beyond the candidate strip limit.
+        // Exact learned entries remain immediately accessible, but follow the best native
+        // result so one historical selection cannot unconditionally outrank the LM.
         for (DecodeResult learned : learnedCandidates) {
             if (seenKeys.add(candidateKey(learned))) out.add(learned);
         }
@@ -2002,7 +2005,9 @@ public class InputKernel {
         for (DecodeResult learned : learnedInteriorCandidates) {
             if (seenKeys.add(candidateKey(learned))) out.add(learned);
         }
-        out.addAll(decoded);
+        // The native winner was emitted above; preserve the relative order of every
+        // remaining decoder result exactly as returned by the language model.
+        for (DecodeResult r : decoded) if (r != lmFirst) out.add(r);
 
         // Place leading parts and learned-prefix fallbacks immediately after the best
         // whole-input native result. If the engine has no whole-input result, keep these
