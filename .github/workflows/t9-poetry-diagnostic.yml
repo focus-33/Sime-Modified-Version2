@@ -21,7 +21,7 @@ jobs:
           cd ..
           mkdir -p runtime
           cp SimeData/save/sime.dict SimeData/save/sime.cnt runtime/
-          (cd runtime && sha256sum -c <(grep -E '  sime\\.(dict|cnt)$' ../SimeApp/expected-model.sha256))
+          (cd runtime && sha256sum -c <(grep -E '  sime[.](dict|cnt)$' ../SimeApp/expected-model.sha256))
       - name: Apply the same dictionary reading patch as APK build
         run: |
           git clone --depth 1 https://github.com/iDvel/rime-ice.git rime-ice
