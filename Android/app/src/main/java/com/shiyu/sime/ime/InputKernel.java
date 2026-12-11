@@ -1354,9 +1354,10 @@ public class InputKernel {
         // Collapse consecutive separators — two '\'' in a row would just
         // grow the decoder net without changing any segmentation.
         if (state.buffer.charAt(state.buffer.length() - 1) == '\'') return;
-        // T9: append '\'' to the digit tail as a hard syllable boundary.
-        // It stays literal in the buffer and is honored by the C++
-        // decoder (InitNumNet / DecodeNumSentence).
+        // T9: append '\'' to the digit tail as an explicit user-defined
+        // word-group boundary. The decoder honors it as a hard segmentation
+        // boundary; Java additionally validates each completed group against
+        // one native dictionary token before exposing the candidate.
         // QWERTY: insert at lettersEnd (which equals buffer length for
         // pure letter input), keeping the old behavior.
         if (chineseLayout == ChineseLayout.T9
