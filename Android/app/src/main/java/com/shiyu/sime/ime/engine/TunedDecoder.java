@@ -1,4 +1,6 @@
 package com.shiyu.sime.ime.engine;
+
+import android.util.Log;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -24,6 +26,9 @@ public final class TunedDecoder implements Decoder {
     // Keep long T9 phrases covered; work remains bounded by PROBE_MAX distinct first syllables.
     private static final int PROBE_MAX_DIGITS = 20;
     private static final int PROBE_MAX = 2;
+    // Temporary one-query diagnostic; remove after the T9 regression is isolated.
+    private static final String T9_DIAG_DIGITS = "92654647369664643";
+    private static final String T9_DIAG_TAG = "SimeT9Diag";
     /**
      * Composed (multi-word) sentences below this average score per syllable
      * are almost always nonsense stitched from unrelated words
@@ -82,14 +87,46 @@ public final class TunedDecoder implements Decoder {
             DecodeResult[] lone = loneKey(digits.charAt(0), limit);
             if (lone.length > 0) return finish(Arrays.asList(lone));
         }
+        boolean diagnose = start.isEmpty() && T9_DIAG_DIGITS.equals(digits);
         DecodeResult[] orig = engNum(start, digits, limit);
+        if (diagnose) logT9Diagnostics("orig", Arrays.asList(orig));
         List<DecodeResult> extras = new ArrayList<>();
         if (start.isEmpty() && digits != null) {
             addFirstSyllableProbes(extras, orig, digits, limit);
         }
-        return finish(limitLongSentences(restrictToTopSegmentation(
-                demoteWeakSentences(dropNonsenseSentences(dropAbbreviations(
-                        dropBannedReadings(merge(orig, extras))))))));
+        if (diagnose) logT9Diagnostics("extras", extras);
+
+        List<DecodeResult> stage = merge(orig, extras);
+        if (diagnose) logT9Diagnostics("merge", stage);
+        stage = dropBannedReadings(stage);
+        if (diagnose) logT9Diagnostics("dropBannedReadings", stage);
+        stage = dropAbbreviations(stage);
+        if (diagnose) logT9Diagnostics("dropAbbreviations", stage);
+        stage = dropNonsenseSentences(stage);
+        if (diagnose) logT9Diagnostics("dropNonsenseSentences", stage);
+        stage = demoteWeakSentences(stage);
+        if (diagnose) logT9Diagnostics("demoteWeakSentences", stage);
+        stage = restrictToTopSegmentation(stage);
+        if (diagnose) logT9Diagnostics("restrictToTopSegmentation", stage);
+        stage = limitLongSentences(stage);
+        if (diagnose) logT9Diagnostics("limitLongSentences", stage);
+        List<DecodeResult> tuned = tuning.apply(stage);
+        if (diagnose) logT9Diagnostics("candidateTuning", tuned);
+        return tuned.toArray(new DecodeResult[0]);
+    }
+
+    private static void logT9Diagnostics(String stage, List<DecodeResult> results) {
+        Log.i(T9_DIAG_TAG, stage + " count=" + results.size());
+        int count = Math.min(results.size(), 24);
+        for (int i = 0; i < count; i++) {
+            DecodeResult r = results.get(i);
+            if (r == null) continue;
+            Log.i(T9_DIAG_TAG, stage + "[" + i + "] text=" + r.text
+                    + " units=" + r.units + " consumed=" + r.consumed
+                    + " score=" + r.score + " fuzzy=" + r.fuzzyMatchCount
+                    + " tokens=" + Arrays.toString(r.tokenIds)
+                    + " personal=" + r.containsPersonalWord);
+        }
     }
 
     /**
@@ -111,9 +148,16 @@ public final class TunedDecoder implements Decoder {
             if (first.length() >= digits.length() || !PinyinSyllables.isSyllable(first)) continue;
             if (!firsts.contains(first)) firsts.add(first);
         }
+        if (T9_DIAG_DIGITS.equals(digits)) {
+            Log.i(T9_DIAG_TAG, "probe first syllables=" + firsts);
+        }
         for (String first : firsts) {
-            for (DecodeResult r : engNum(first,
-                    digits.substring(first.length()), limit)) {
+            DecodeResult[] probed = engNum(first,
+                    digits.substring(first.length()), limit);
+            if (T9_DIAG_DIGITS.equals(digits)) {
+                logT9Diagnostics("probe:" + first, Arrays.asList(probed));
+            }
+            for (DecodeResult r : probed) {
                 if (r.consumed <= 0) continue;
                 extras.add(r);
             }
