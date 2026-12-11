@@ -8,6 +8,7 @@ import com.shiyu.sime.ime.engine.DecodeResult;
 import com.shiyu.sime.ime.engine.ContextualSelectionMemory;
 import com.shiyu.sime.ime.engine.Decoder;
 import com.shiyu.sime.ime.engine.LearnedSentenceStore;
+import com.shiyu.sime.ime.engine.LearningFileIO;
 import com.shiyu.sime.ime.engine.PersonalCombinationMemory;
 import com.shiyu.sime.ime.engine.RepeatedCandidateMemory;
 import com.shiyu.sime.ime.keyboard.SimeKey;
@@ -241,6 +242,7 @@ public class InputKernelTest {
 
         kernel.onCandidatePick(0);
         assertEquals(3, store.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
+        LearningFileIO.flushPendingWrites();
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
         assertEquals("learned data must survive a fresh store instance", 3,
                 reloaded.find("QWERTY_SIMPLIFIED", "nihao").get(0).uses);
@@ -312,6 +314,7 @@ public class InputKernelTest {
                 .stream().filter(e -> "屐齿".equals(e.text)).findFirst().orElse(null);
         assertTrue(learnedPrefix != null);
         assertEquals("ji'chi", learnedPrefix.pinyin);
+        LearningFileIO.flushPendingWrites();
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
         assertTrue(reloaded.find("T9_SIMPLIFIED", "54244").stream()
                 .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
