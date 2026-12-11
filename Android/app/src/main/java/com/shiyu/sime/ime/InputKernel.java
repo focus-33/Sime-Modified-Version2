@@ -242,6 +242,114 @@ public class InputKernel {
         decodeCache.clear();
     }
 
+    /** Native dictionary candidates for explicit T9 word groups entered with the 1-key separator. */
+    private final LinkedHashMap<String, List<DecodeResult>> nativeT9GroupCache =
+            new LinkedHashMap<String, List<DecodeResult>>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, List<DecodeResult>> eldest) {
+                    return size() > 64;
+                }
+            };
+
+    private List<DecodeResult> nativeT9GroupCandidates(String digits) {
+        List<DecodeResult> cached = nativeT9GroupCache.get(digits);
+        if (cached != null) return cached;
+        DecodeResult[] decoded = decoder.decodeNumSentence("", digits, 0);
+        List<DecodeResult> nativeResults = new ArrayList<>();
+        if (decoded != null) {
+            for (DecodeResult result : decoded) {
+                if (isNativeDictionaryToken(result) && result.text != null
+                        && !result.text.isEmpty() && result.units != null
+                        && !result.units.isEmpty()) {
+                    nativeResults.add(result);
+                }
+            }
+        }
+        nativeT9GroupCache.put(digits, nativeResults);
+        return nativeResults;
+    }
+
+    /**
+     * Enforce the word groups explicitly separated with the T9 1-key separator.
+     * Each completed group must resolve to one native dictionary token; when that
+     * token contains multiple syllables, every syllable must also exist natively.
+     */
+    private boolean matchesManualT9Groups(DecodeResult candidate, String digits) {
+        if (candidate == null || digits == null || digits.indexOf('\\'') < 0
+                || candidate.consumed <= 0 || candidate.text == null
+                || candidate.units == null) return true;
+        int consumed = Math.min(candidate.consumed, digits.length());
+        if (consumed < digits.length() && digits.charAt(consumed) != '\\'') return false;
+
+        List<String> groups = new ArrayList<>();
+        int cursor = 0;
+        while (cursor < consumed) {
+            int separator = digits.indexOf('\\'', cursor);
+            int end = separator >= 0 && separator < consumed ? separator : consumed;
+            if (end == cursor) return false;
+            groups.add(digits.substring(cursor, end));
+            if (separator >= 0 && separator < consumed) {
+                cursor = separator + 1;
+                if (cursor == consumed) break; // trailing separator; no empty group
+            } else {
+                cursor = end;
+            }
+        }
+        if (groups.isEmpty()) return false;
+
+        String[] candidateUnits = splitConfirmedPinyin(
+                candidate.units.toLowerCase(java.util.Locale.ROOT));
+        int[] candidateChars = candidate.text.codePoints().toArray();
+        if (candidateUnits.length != candidateChars.length) return false;
+        return matchManualT9Groups(groups, 0, candidate, candidateUnits,
+                candidateChars, 0, 0);
+    }
+
+    private boolean matchManualT9Groups(List<String> groups, int groupIndex,
+            DecodeResult candidate, String[] candidateUnits, int[] candidateChars,
+            int unitOffset, int charOffset) {
+        if (groupIndex == groups.size()) {
+            return unitOffset == candidateUnits.length && charOffset == candidateChars.length;
+        }
+        String groupDigits = groups.get(groupIndex);
+        for (DecodeResult group : nativeT9GroupCandidates(groupDigits)) {
+            String[] groupUnits = splitConfirmedPinyin(
+                    group.units.toLowerCase(java.util.Locale.ROOT));
+            int[] groupChars = group.text.codePoints().toArray();
+            if (groupUnits.length != groupChars.length
+                    || unitOffset + groupUnits.length > candidateUnits.length
+                    || charOffset + groupChars.length > candidateChars.length) continue;
+            boolean validSyllables = true;
+            for (String syllable : groupUnits) {
+                if (!hasNativeSyllableWord(syllable)) {
+                    validSyllables = false;
+                    break;
+                }
+            }
+            if (!validSyllables) continue;
+
+            boolean sameText = true;
+            for (int i = 0; i < groupChars.length; i++) {
+                if (candidateChars[charOffset + i] != groupChars[i]) {
+                    sameText = false;
+                    break;
+                }
+            }
+            if (!sameText) continue;
+            boolean sameReading = true;
+            for (int i = 0; i < groupUnits.length; i++) {
+                if (!fuzzySyllableEquivalent(groupUnits[i], candidateUnits[unitOffset + i])) {
+                    sameReading = false;
+                    break;
+                }
+            }
+            if (sameReading && matchManualT9Groups(groups, groupIndex + 1,
+                    candidate, candidateUnits, candidateChars,
+                    unitOffset + groupUnits.length, charOffset + groupChars.length)) return true;
+        }
+        return false;
+    }
+
     /** [PD-V7] Drop cached candidate lists after learned data was cleared. */
     public void clearCaches() {
         engineRunner.post(() -> { clearDecodeCache(); redecodeAndPublish(); });
@@ -844,6 +952,7 @@ public class InputKernel {
             pushPersonalDictionaryToDecoder();
             clearDecodeCache();
             nativeSyllableWordCache.clear();
+            nativeT9GroupCache.clear();
             if (isChineseLike() && !state.buffer.isEmpty()) {
                 redecodeAndPublish();
             }
@@ -1948,6 +2057,14 @@ public class InputKernel {
             DecodeResult candidate = new DecodeResult(text,
                     r.units != null ? r.units : "", consumed, r.tokenIds,
                     r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord);
+            // The T9 1-key separator creates explicit word groups. Do not allow
+            // a candidate to stop inside a group or synthesize a group from tokens
+            // that are not one native dictionary entry.
+            if (chineseLayout == ChineseLayout.T9 && start.isEmpty()
+                    && !matchesManualT9Groups(
+                            new DecodeResult(text, r.units != null ? r.units : "",
+                                    r.consumed, r.tokenIds, r.score, r.fuzzyMatchCount,
+                                    r.fuzzyPenalty, r.containsPersonalWord), digits)) continue;
             String key = candidateKey(candidate);
             if (!seenKeys.add(key)) continue;
             if (lmFirst == null) lmFirst = candidate;
