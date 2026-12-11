@@ -2220,6 +2220,17 @@ public class InputKernel {
                 out = syllableOnly;
             }
         }
+        // Apply the explicit 1-key group constraint to every source, including
+        // learned and personal-dictionary candidates, not only native LM results.
+        if (chineseLayout == ChineseLayout.T9 && start.isEmpty()
+                && digits.indexOf('\\'') >= 0 && !out.isEmpty()) {
+            List<DecodeResult> grouped = new ArrayList<>(out.size());
+            for (DecodeResult candidate : out) {
+                if (matchesManualT9Groups(candidate, digits)) grouped.add(candidate);
+            }
+            out = grouped;
+        }
+
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
