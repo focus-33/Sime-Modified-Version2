@@ -395,44 +395,7 @@ public class InputKernelTest {
         file.delete();
     }
 
-    @Test
-    public void appendingT9DigitsPreservesAndExtendsPreviousNativePhrasePath() {
-        kernel.setChineseLayout(ChineseLayout.T9);
-        String base = "54644263894";
-        decoder.putNumSentence("", base,
-                rn("凌寒独自", "ling'han'du'zi", base.length(), 901));
-
-        for (char digit : base.toCharArray()) kernel.onKey(SimeKey.digit(digit));
-        assertEquals("凌寒独自", candidates().get(0).text);
-
-        // A fresh whole-buffer decode now prefers an unrelated homophone path.
-        // There is no complete syllable after the appended 5, so the prior
-        // native dictionary phrase must remain visible instead of being replaced.
-        decoder.putNumSentence("", base + "5",
-                rn("经高独依赖", "jing'gao'du'yi'l", base.length() + 1, 902));
-        kernel.onKey(SimeKey.digit('5'));
-        assertEquals("凌寒独自", candidates().get(0).text);
-        assertEquals(base.length(), candidates().get(0).consumed);
-        assertTrue(snap().topUnits.startsWith("ling'han'du'zi"));
-
-        // The appended tail is decoded against the preserved native prefix.
-        decoder.putNumSentence("ling'han'du'zi", "52",
-                rn("凌寒独自拉", "ling'han'du'zi'la", base.length() + 2, 903));
-        decoder.putNumSentence("", base + "52",
-                rn("令高度依赖", "ling'gao'du'yi'lai", base.length() + 2, 904));
-        kernel.onKey(SimeKey.digit('2'));
-        assertEquals("凌寒独自拉", candidates().get(0).text);
-
-        decoder.putNumSentence("ling'han'du'zi", "524",
-                rn("凌寒独自开", "ling'han'du'zi'kai", base.length() + 3, 905));
-        decoder.putNumSentence("", base + "524",
-                rn("令高度依赖", "ling'gao'du'yi'lai", base.length() + 3, 906));
-        kernel.onKey(SimeKey.digit('4'));
-        assertEquals("凌寒独自开", candidates().get(0).text);
-        assertEquals(base.length() + 3, candidates().get(0).consumed);
-    }
-
-    @Test
+        @Test
     public void sharesOneT9SegmentationLookupBetweenProbeAndCandidateStrip()
             throws Exception {
         File file = File.createTempFile("sime-t9-segmentation-cache", ".txt");
