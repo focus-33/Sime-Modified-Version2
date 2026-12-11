@@ -167,7 +167,9 @@ public final class LearnedSentenceStore {
         // Every proper substring is a possible learned word code. The typed input
         // is short, so indexed lookups avoid walking the entire learning database.
         for (int start = 0; start < typedCode.length(); start++) {
-            for (int end = start + 1; end < typedCode.length(); end++) {
+            for (int end = start + 1; end <= typedCode.length(); end++) {
+                // Exclude only the complete input itself; proper suffixes are valid matches.
+                if (start == 0 && end == typedCode.length()) continue;
                 List<Entry> indexed = entriesByLayoutCode.get(
                         indexKey(layout, typedCode.substring(start, end)));
                 if (indexed != null) matched.addAll(indexed);
