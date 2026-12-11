@@ -38,22 +38,22 @@ jobs:
             sha256sum runtime/sime.dict runtime/sime.cnt runtime/sime.patched.dict
             echo
             echo '=== poem 1: native T9 full search (24 beam paths + first-word alternatives) ==='
-            printf '%s\\n' '966422946826482654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
+            printf '%s\n' '966422946826482654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 1: fixed first syllable zong ==='
-            printf '%s\\n' 'zong2294682654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
+            printf '%s\n' 'zong2294682654838' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 1: direct pinyin ==='
-            printf '%s\\n' "zong'ba'xin'tao'huan'jiu'fu" | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 100 -e 23
+            printf '%s\n' "zong'ba'xin'tao'huan'jiu'fu" | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 100 -e 23
             echo
             echo '=== poem 2: native T9 full search ==='
-            printf '%s\\n' '944224264946898624269468' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
+            printf '%s\n' '944224264946898624269468' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 2: fixed first syllable zhi ==='
-            printf '%s\\n' 'zhi224264946898624269468' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
+            printf '%s\n' 'zhi224264946898624269468' | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --num --sentence -n 100 -e 23
             echo
             echo '=== poem 2: direct pinyin ==='
-            printf '%s\\n' "zhi'ba'hang'zhou'zuo'bian'zhou" | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 100 -e 23
+            printf '%s\n' "zhi'ba'hang'zhou'zuo'bian'zhou" | build/sime --dict runtime/sime.patched.dict --cnt runtime/sime.cnt --sentence -n 100 -e 23
           } 2>&1 | tee poetry-diagnostic.txt
       - uses: actions/upload-artifact@v4
         with:
