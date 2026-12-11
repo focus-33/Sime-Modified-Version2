@@ -14,6 +14,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,6 +59,8 @@ public final class ContextualSelectionMemory {
     private final File file;
     /** Keyed by pronunciation plus surrounding token context; latest choice wins. */
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    /** Narrow the per-keystroke ranking scan to records with the candidate's exact reading. */
+    private final Map<String, List<Entry>> entriesByPinyin = new HashMap<>();
     private int importBatchDepth;
     private boolean importBatchDirty;
 
@@ -77,7 +80,10 @@ public final class ContextualSelectionMemory {
                 removed++;
             }
         }
-        if (removed > 0) save();
+        if (removed > 0) {
+            rebuildPinyinIndex();
+            save();
+        }
         return removed;
     }
 
@@ -111,6 +117,7 @@ public final class ContextualSelectionMemory {
                 uses, System.currentTimeMillis()));
         LearningDiagnostics.record("java_context_learned");
         trim();
+        rebuildPinyinIndex();
         save();
     }
 
@@ -126,6 +133,7 @@ public final class ContextualSelectionMemory {
         }
         int[] left = tail(currentContext, MAX_CONTEXT);
         List<DecodeResult> adjusted = new ArrayList<>(candidates.size());
+        final long now = System.currentTimeMillis();
         for (DecodeResult candidate : candidates) {
             if (candidate == null) continue;
             // Defensive check: callers should pass only unindexed candidates, but
@@ -142,8 +150,12 @@ public final class ContextualSelectionMemory {
             int globalUses = 0;
             float globalEvidence = 0f;
             float contextualBoost = 0f;
-            long now = System.currentTimeMillis();
-            for (Entry entry : entries.values()) {
+            List<Entry> matchingEntries = entriesByPinyin.get(pinyin);
+            if (matchingEntries == null || matchingEntries.isEmpty()) {
+                adjusted.add(candidate);
+                continue;
+            }
+            for (Entry entry : matchingEntries) {
                 // Ignore legacy indexed records loaded from older versions. Native
                 // word IDs are learned by the decoder and must not receive a second boost.
                 if (entry.targetTokenIds.length > 0 || !pinyin.equals(entry.pinyin)
@@ -187,6 +199,7 @@ public final class ContextualSelectionMemory {
         importBatchDepth--;
         if (importBatchDepth == 0 && importBatchDirty) {
             trim();
+            rebuildPinyinIndex();
             importBatchDirty = false;
             save();
         }
@@ -197,6 +210,7 @@ public final class ContextualSelectionMemory {
             importBatchDirty = true;
         } else {
             trim();
+            rebuildPinyinIndex();
             save();
         }
     }
@@ -246,6 +260,7 @@ public final class ContextualSelectionMemory {
 
     public synchronized void clear() {
         entries.clear();
+        rebuildPinyinIndex();
         save();
     }
 
@@ -387,6 +402,21 @@ public final class ContextualSelectionMemory {
             // An unreadable learning file starts as an empty model.
         }
         trim();
+        rebuildPinyinIndex();
+    }
+
+    /** Rebuild only when the learning snapshot changes, never during keystroke ranking. */
+    private void rebuildPinyinIndex() {
+        entriesByPinyin.clear();
+        for (Entry entry : entries.values()) {
+            if (entry.targetTokenIds.length > 0 || empty(entry.pinyin)) continue;
+            List<Entry> matching = entriesByPinyin.get(entry.pinyin);
+            if (matching == null) {
+                matching = new ArrayList<>();
+                entriesByPinyin.put(entry.pinyin, matching);
+            }
+            matching.add(entry);
+        }
     }
 
     private void save() {
