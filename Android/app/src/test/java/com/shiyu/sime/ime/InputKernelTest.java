@@ -1626,19 +1626,29 @@ public class InputKernelTest {
 
 
     @Test
-    public void t9OneKeySeparatorsPreserveNativeWordGroups() {
+    public void t9OneKeySeparatorsPreserveNativeWordGroupsAndUnsegmentedRanking() {
         kernel.setChineseLayout(ChineseLayout.T9);
         String input = "7426'924'74647426'568'924'568";
-        decoder.putNumSentence("", input,
-                r("山外青山楼外楼", "shan'wai'qing'shan'lou'wai'lou", input.length()));
-        decoder.putNumSentence("", "7426", rn("山", "shan", 4, 401));
-        decoder.putNumSentence("", "924", rn("外", "wai", 3, 402));
+        String digits = input.replace("'", "");
+        // The uninterrupted native decode ranks 山外... first. 潜在... is also
+        // a legal homophone path, but explicit grouping must not reorder the LM.
+        decoder.putNumSentence("", digits,
+                rn("山外青山楼外楼", "shan'wai'qing'shan'lou'wai'lou",
+                        digits.length(), 400),
+                rn("潜在青山楼外楼", "qian'zai'qing'shan'lou'wai'lou",
+                        digits.length(), 410));
+        decoder.putNumSentence("", "7426",
+                rn("山", "shan", 4, 401), rn("潜", "qian", 4, 405));
+        decoder.putNumSentence("", "924",
+                rn("外", "wai", 3, 402), rn("在", "zai", 3, 406));
         decoder.putNumSentence("", "74647426", rn("青山", "qing'shan", 8, 403));
         decoder.putNumSentence("", "568", rn("楼", "lou", 3, 404));
         decoder.putSentence("shan", rn("山", "shan", 2, 411));
         decoder.putSentence("wai", rn("外", "wai", 2, 412));
         decoder.putSentence("qing", rn("青", "qing", 2, 413));
         decoder.putSentence("lou", rn("楼", "lou", 2, 414));
+        decoder.putSentence("qian", rn("潜", "qian", 2, 415));
+        decoder.putSentence("zai", rn("在", "zai", 2, 416));
 
         String[] groups = input.split("'", -1);
         for (int i = 0; i < groups.length; i++) {
@@ -1646,16 +1656,50 @@ public class InputKernelTest {
             if (i + 1 < groups.length) kernel.onKey(SimeKey.separator());
         }
 
-        assertTrue("each 1-key-delimited group should resolve as one native dictionary word",
-                candidates().stream().anyMatch(c -> "山外青山楼外楼".equals(c.text)));
+        assertEquals("山外青山楼外楼", candidates().get(0).text);
+        assertEquals(input.length(), candidates().get(0).consumed);
+    }
+
+    @Test
+    public void t9SelectingCharacterAbsorbsGroupBoundaryAndDecodesNextGroup() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        decoder.putT9PinyinSyllables("7426924", "shan");
+        decoder.putNumSentence("", "7426924", rn("山外", "shan'wai", 7, 501));
+        decoder.putNumSentence("shan", "924", rn("山外", "shan'wai", 7, 502));
+        decoder.putNumSentence("shan", "", rn("山", "shan", 4, 503));
+        decoder.putNumSentence("", "7426", rn("山", "shan", 4, 504));
+        decoder.putNumSentence("", "924", rn("外", "wai", 3, 505));
+        decoder.putSentence("shan", rn("山", "shan", 2, 506));
+        decoder.putSentence("wai", rn("外", "wai", 2, 507));
+
+        for (char digit : "7426".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onKey(SimeKey.separator());
+        for (char digit : "924".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+
+        assertEquals("山外", candidates().get(0).text);
+        assertFalse(pinyinAlts().isEmpty());
+        kernel.onPinyinAltPick(0);
+        int characterIndex = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("山".equals(candidates().get(i).text)) {
+                characterIndex = i;
+                break;
+            }
+        }
+        assertTrue("the manually confirmed first syllable must offer 山", characterIndex >= 0);
+        kernel.onCandidatePick(characterIndex);
+
+        assertEquals("924", state().remaining());
+        assertEquals("外", candidates().get(0).text);
     }
 
     @Test
     public void t9OneKeyGroupRejectsAWordSynthesizedFromSeparateNativeSyllables() {
         kernel.setChineseLayout(ChineseLayout.T9);
         String input = "74647426'568";
-        decoder.putNumSentence("", input,
-                r("青山楼", "qing'shan'lou", input.length()));
+        String digits = input.replace("'", "");
+        decoder.putNumSentence("", digits,
+                rn("青山楼", "qing'shan'lou", digits.length(), 420));
         // The two syllables exist independently, but the complete first group
         // has no single native dictionary token: synthesized 青山 must be rejected.
         decoder.putNumSentence("", "74647426",
