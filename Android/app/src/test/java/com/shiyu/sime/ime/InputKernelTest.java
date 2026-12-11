@@ -410,6 +410,31 @@ public class InputKernelTest {
     }
 
     @Test
+    public void exactLearnedT9CandidateDoesNotOverrideNativeTopResult() throws Exception {
+        File file = File.createTempFile("sime-t9-exact-rank", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learn("T9_SIMPLIFIED", "54", "li", "理");
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+        decoder.putNumSentence("", "54",
+                r("里", "li", 2), r("厘", "li", 2));
+
+        kernel.onKey(SimeKey.digit('5'));
+        kernel.onKey(SimeKey.digit('4'));
+
+        assertEquals("the native language-model winner must remain first",
+                "里", candidates().get(0).text);
+        assertTrue("the exact learned candidate must remain available",
+                candidates().stream().anyMatch(c -> "理".equals(c.text)));
+        assertEquals("the exact learned fallback should follow the native winner",
+                "理", candidates().get(1).text);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void learnedT9WordIsAvailableBeforeManuallyPickingItsFirstSyllable()
             throws Exception {
         File file = File.createTempFile("sime-t9-word-exact", ".txt");
