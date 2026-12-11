@@ -153,7 +153,7 @@ public final class TunedDecoder implements Decoder {
         }
         for (String first : firsts) {
             DecodeResult[] probed = engNum(first,
-                    digits.substring(first.length()), limit);
+                    digits.substring(first.length()), Math.max(limit, 11));
             if (T9_DIAG_DIGITS.equals(digits)) {
                 logT9Diagnostics("probe:" + first, Arrays.asList(probed));
             }
