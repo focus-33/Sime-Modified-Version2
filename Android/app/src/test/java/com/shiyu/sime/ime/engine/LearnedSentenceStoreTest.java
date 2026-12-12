@@ -30,6 +30,24 @@ public class LearnedSentenceStoreTest {
         assertEquals(2, found.get(0).uses);
     }
 
+    @Test public void completedSentenceIsTopPriorityAfterOneSelectionAndPersists() throws Exception {
+        File file = new File(temp.newFolder(), "completed_sentence_top.txt");
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        store.learnCompletedSentence("T9", "5424464", "ji'chi'ni", "屐齿你");
+
+        List<LearnedSentenceStore.Entry> found = store.find("T9", "5424464");
+        assertEquals(1, found.size());
+        assertEquals("屐齿你", found.get(0).text);
+        assertTrue(found.get(0).topPriority);
+        assertEquals(1, found.get(0).uses);
+
+        LearnedSentenceStore restored = new LearnedSentenceStore(file);
+        List<LearnedSentenceStore.Entry> restoredFound = restored.find("T9", "5424464");
+        assertEquals(1, restoredFound.size());
+        assertEquals("屐齿你", restoredFound.get(0).text);
+        assertTrue(restoredFound.get(0).topPriority);
+    }
+
     @Test public void keepsDifferentPinyinReadingsForTheSameT9CodeSeparate() throws Exception {
         File file = new File(temp.newFolder(), "learned_sentences.txt");
         LearnedSentenceStore store = new LearnedSentenceStore(file);
