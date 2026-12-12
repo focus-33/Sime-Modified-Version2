@@ -35,8 +35,8 @@ public final class LearnedSentenceStore {
     private static final int MAX_ENTRIES = 2000;
     private static final int MAX_MATCHES = 12;
     // An explicit manual selection is sufficient evidence for exact-code recall.
-    /** A learned phrase becomes a candidate only after two explicit confirmations. */
-    private static final int MIN_EXACT_USES = 2;
+    /** One explicit confirmation is sufficient for learned-word recall. */
+    private static final int MIN_EXACT_USES = 1;
 
     public static final class Entry {
         public final String layout;
