@@ -3357,6 +3357,14 @@ public class InputKernel {
         final String savedCode = code;
         final String savedPinyin = pinyin;
         final String savedText = tradTextOf(candidate);
+        // A manually confirmed T9 reading can resolve directly to one complete
+        // multi-character phrase. It is still a completed phrase even though the
+        // user needed only one Hanzi-candidate tap; give it the same one-confirmation
+        // top-priority memory as a phrase assembled from multiple selections.
+        final boolean completedManualPhrase = chineseLayout == ChineseLayout.T9
+                && hasPendingManualPicks()
+                && candidate.consumed >= state.buffer.length() - state.selectedLength()
+                && savedText.codePointCount(0, savedText.length()) > 1;
         int selectedRank = -1;
         for (int i = 0; i < candidates.size(); i++) {
             DecodeResult visible = candidates.get(i);
@@ -3373,8 +3381,14 @@ public class InputKernel {
         if (learnedSentenceStore == null && !directT9Selection) return;
         pendingLearningActions.add(() -> {
             if (learnedSentenceStore != null) {
-                learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
-                LearningDiagnostics.record("selected_word_learning_saved");
+                if (completedManualPhrase) {
+                    learnedSentenceStore.learnCompletedSentence(
+                            layout, savedCode, savedPinyin, savedText);
+                    LearningDiagnostics.record("sentence_learning_saved");
+                } else {
+                    learnedSentenceStore.learn(layout, savedCode, savedPinyin, savedText);
+                    LearningDiagnostics.record("selected_word_learning_saved");
+                }
             }
             // Only a candidate chosen directly from the undecided T9 digit
             // sequence participates in whole-code ranking. A syllable-confirmed
