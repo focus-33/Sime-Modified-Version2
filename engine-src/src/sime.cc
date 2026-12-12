@@ -1645,8 +1645,27 @@ void Sime::Process(std::vector<Node>& net,
 #endif
     for (std::size_t col = 0; col < net.size(); ++col) {
         auto& column = net[col];
+        // A small, deterministic budget per input position. Only candidates
+        // close to the current global cutoff are considered.
+        std::size_t lookahead_budget = 8;
+        std::vector<const State*> source_states;
+        source_states.reserve(128);
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
-            const auto& value = *it;
+            source_states.push_back(&*it);
+        }
+        std::stable_sort(source_states.begin(), source_states.end(),
+            [](const State* a, const State* b) { return a->score < b->score; });
+        // Cache up to three direct-to-end continuation edges and their
+        // context-free baseline per destination column.
+        struct LookaheadEdge {
+            TokenID id;
+            float_t penalty;
+            float_t baseline;
+        };
+        std::vector<std::vector<LookaheadEdge>> lookahead_edges(net.size());
+        std::vector<bool> lookahead_ready(net.size(), false);
+        for (const State* value_ptr : source_states) {
+            const auto& value = *value_ptr;
             if (!contextual_t9_pruning) {
                 // Preserve the existing full-pinyin and simple T9 path.
                 for (const auto& word : column.es) {
@@ -1780,7 +1799,60 @@ void Sime::Process(std::vector<Node>& net,
                     candidates.resize(NodeSize);
                 }
                 for (const auto& candidate : candidates) {
-                    net[candidate.now].states.Insert(candidate);
+                    State prioritized = candidate;
+                    const std::size_t final_text_column = net.size() - 2;
+                    if (lookahead_budget > 0
+                            && candidate.now < final_text_column
+                            && net[candidate.now].states.NearGlobalCutoff(
+                                candidate.score, 6.0)) {
+                        const std::size_t destination = candidate.now;
+                        if (!lookahead_ready[destination]) {
+                            lookahead_ready[destination] = true;
+                            std::vector<std::pair<float_t, TokenID>> shortlist;
+                            for (const auto& edge : net[destination].es) {
+                                if (edge.id == NotToken || edge.user >= 0
+                                        || edge.end != final_text_column) continue;
+                                shortlist.emplace_back(edge.penalty, edge.id);
+                            }
+                            std::stable_sort(shortlist.begin(), shortlist.end(),
+                                [](const auto& a, const auto& b) {
+                                    if (a.first != b.first) return a.first < b.first;
+                                    return a.second < b.second;
+                                });
+                            if (shortlist.size() > 3) shortlist.resize(3);
+                            for (const auto& entry : shortlist) {
+                                Scorer::Pos baseline_pos{};
+                                const float_t baseline =
+                                    scorer_.ScoreMove(Scorer::Pos{}, entry.second,
+                                                      baseline_pos) + entry.first;
+                                lookahead_edges[destination].push_back(
+                                    {entry.second, entry.first, baseline});
+                            }
+                        }
+                        const auto& continuations = lookahead_edges[destination];
+                        if (!continuations.empty()) {
+                            --lookahead_budget;
+                            float_t best_context = std::numeric_limits<float_t>::infinity();
+                            float_t best_baseline = std::numeric_limits<float_t>::infinity();
+                            for (const auto& edge : continuations) {
+                                Scorer::Pos next_pos{};
+                                const float_t contextual =
+                                    scorer_.ScoreMove(candidate.pos, edge.id, next_pos)
+                                    + edge.penalty;
+                                if (contextual < best_context) best_context = contextual;
+                                if (edge.baseline < best_baseline) best_baseline = edge.baseline;
+                            }
+                            // Costs are lower-is-better. Apply only a bounded
+                            // positive contextual advantage; never penalize an
+                            // unassessed candidate when the budget is exhausted.
+                            const float_t advantage = best_context - best_baseline;
+                            if (std::isfinite(advantage) && advantage < 0.0) {
+                                prioritized.beam_score = candidate.score
+                                    + std::max<float_t>(advantage, -3.0);
+                            }
+                        }
+                    }
+                    net[candidate.now].states.Insert(prioritized);
 #ifdef __ANDROID__
                     if (trace_wan_state && trace_jing_found
                             && candidate.backtrace_token == 66902) {

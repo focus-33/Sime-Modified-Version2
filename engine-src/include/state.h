@@ -13,6 +13,8 @@ namespace sime {
 
 struct State {
     float_t score = 0.0;
+    // Search-only priority; the real language-model score remains unchanged.
+    float_t beam_score = 0.0;
     std::size_t now = 0;
     Scorer::Pos pos{};
     const State* backtrace_state = nullptr;
@@ -74,6 +76,7 @@ public:
     void SetPreserveColumns(bool preserve) { preserve_columns_ = preserve; }
     void Clear();
     void Insert(const State& state);
+    bool NearGlobalCutoff(float_t score, float_t margin) const;
 
     std::vector<State> GetStates() const;
 
