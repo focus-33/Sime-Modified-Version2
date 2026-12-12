@@ -1477,6 +1477,20 @@ public class InputKernelTest {
         assertEquals("ji'chi", decoder.userWordPieces[0]);
     }
 
+    @Test
+    public void confirmedFuzzySyllableCanActivateMatchingPersonalWord() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("因", "yin")));
+        decoder.putT9PinyinSyllables("9464", "ying");
+
+        for (char digit : "9464".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        kernel.onPinyinAltPick(0);
+
+        assertEquals(1, decoder.userWordTexts.length);
+        assertEquals("因", decoder.userWordTexts[0]);
+    }
+
     // [PD-V5]
     @Test
     public void userTuningCanMoveAPersonalDictionaryCandidate() throws Exception {
