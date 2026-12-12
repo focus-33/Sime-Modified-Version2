@@ -374,10 +374,10 @@ public class InputKernelTest {
 
         kernel.onKey(SimeKey.clear());
         for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
-        assertTrue("one selection must leave native candidate order unchanged",
+        assertTrue("the first selection of the second candidate moves it to first",
                 candidates().size() >= 2
-                        && "屐齿".equals(candidates().get(0).text)
-                        && "鸡翅".equals(candidates().get(1).text));
+                        && "鸡翅".equals(candidates().get(0).text)
+                        && "屐齿".equals(candidates().get(1).text));
 
         int secondChickenPick = -1;
         for (int i = 0; i < candidates().size(); i++) {
