@@ -153,6 +153,32 @@ void NetStates::Insert(const State& state) {
 
     while (state_size_ > max_states_ && !top_score_.empty()) {
         TopStates* worst = top_score_.front().second;
+
+        // If the just-updated bucket contains the newly inserted state, do not
+        // evict that bucket solely because it ties for the worst global score.
+        // On an exact tie, prefer another bucket so equal-scoring paths in the
+        // active insertion bucket get one additional opportunity to survive.
+        auto candidate_it = pos_map_.find(state.pos);
+        TopStates* candidate_bucket =
+            candidate_it == pos_map_.end() ? nullptr : &candidate_it->second;
+        if (worst == candidate_bucket &&
+            top_score_.size() > 1) {
+            const float_t worst_score = top_score_.front().first;
+            std::size_t alternate_index = top_score_.size();
+            for (std::size_t i = 1; i < top_score_.size(); ++i) {
+                if (top_score_[i].first == worst_score &&
+                    top_score_[i].second != candidate_bucket) {
+                    alternate_index = i;
+                    break;
+                }
+            }
+            if (alternate_index < top_score_.size()) {
+                std::swap(top_score_[0], top_score_[alternate_index]);
+                RefreshTopIndex(0);
+                RefreshTopIndex(alternate_index);
+                worst = top_score_.front().second;
+            }
+        }
 #ifdef __ANDROID__
         {
             const State& popped = worst->Top();
