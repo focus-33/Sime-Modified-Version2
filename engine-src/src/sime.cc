@@ -1016,7 +1016,10 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
 #ifdef __ANDROID__
     trace_target_edges("pruned");
 #endif
-    for (auto& col : net) col.states.SetMaxTop(T9BeamSize);
+    for (auto& col : net) {
+        col.states.SetMaxTop(T9BeamSize);
+        col.states.SetMaxStates(T9GlobalBeamSize);
+    }
     State init = InitialState(context);
     net[0].states.Insert(init);
     Process(net, /*contextual_t9_pruning=*/true);
