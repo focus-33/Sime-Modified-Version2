@@ -114,7 +114,7 @@ void NetStates::Insert(const State& state) {
         ++state_size_;
     }
 
-    while (state_size_ > BeamSize && !top_score_.empty()) {
+    while (state_size_ > max_states_ && !top_score_.empty()) {
         TopStates* worst = top_score_.front().second;
 #ifdef __ANDROID__
         if (trace_wan_jing) {
