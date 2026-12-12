@@ -21,7 +21,7 @@ public:
         std::uint64_t duplicate_computations = 0;
         std::uint64_t evictions = 0;
         std::size_t entries = 0;
-        std::size_t capacity = 1024;
+        std::size_t capacity = 2048;
 
         double HitRate() const {
             const auto requests = hits + misses;
