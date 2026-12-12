@@ -201,7 +201,7 @@ public:
         float_t score = 0.0;
     };
 
-    static constexpr std::size_t kMaxCachedScores = 4096;
+    static constexpr std::size_t kMaxCachedScores = 2048;
     mutable std::mutex cache_mutex_;
     mutable std::list<CacheEntry> cache_entries_;
     mutable std::unordered_map<CacheKey, std::list<CacheEntry>::iterator, CacheKeyHash>
