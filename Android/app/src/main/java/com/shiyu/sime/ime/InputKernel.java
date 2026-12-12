@@ -200,6 +200,8 @@ public class InputKernel {
 
     private List<DecodeResult> candidates = Collections.emptyList();
     private List<QuickPhraseStore.Entry> personalDictionary = Collections.emptyList();
+    /** Last native user-word snapshot; avoids rebuilding the lattice on every keypress. */
+    private String pushedPersonalDictionarySignature;
     private RepeatedCandidateMemory repeatedCandidateMemory;
 
     /**
@@ -769,7 +771,17 @@ public class InputKernel {
             negative[i] = learned != null
                     ? learned.negative : PersonalWordEvidenceStore.INITIAL_NEGATIVE;
         }
+        StringBuilder signature = new StringBuilder();
+        for (int i = 0; i < size; i++) {
+            signature.append(textArray[i].length()).append(':').append(textArray[i])
+                    .append(piecesArray[i].length()).append(':').append(piecesArray[i])
+                    .append(Float.floatToIntBits(evidence[i])).append(',')
+                    .append(Float.floatToIntBits(negative[i])).append(';');
+        }
+        String nextSignature = signature.toString();
+        if (nextSignature.equals(pushedPersonalDictionarySignature)) return;
         decoder.setUserWords(textArray, piecesArray, evidence, negative);
+        pushedPersonalDictionarySignature = nextSignature;
     }
     /**
      * True when the candidate list is showing T9 "1 key" punctuation
@@ -1043,6 +1055,7 @@ public class InputKernel {
     public void onEngineReady() {
         engineRunner.post(() -> {
             state.maxContextIds = decoder.contextSize();
+            pushedPersonalDictionarySignature = null;
             pushPersonalDictionaryToDecoder();
             clearDecodeCache();
             nativeSyllableWordCache.clear();
