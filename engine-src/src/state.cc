@@ -18,7 +18,6 @@ State::State(float_t score,
              const char* backtrace_pieces,
              std::int32_t backtrace_user)
     : score(score),
-      beam_score(score),
       now(now),
       pos(pos),
       backtrace_state(backtrace_state),
@@ -33,18 +32,15 @@ bool TopStates::Push(const State& state) {
     if (size_ == 0) {
         return false;
     }
-    const auto worse_priority = [](const State& a, const State& b) {
-        return a.beam_score < b.beam_score;
-    };
     if (heap_.size() >= size_) {
-        if (heap_.front().beam_score < state.beam_score) {
+        if (heap_.front() < state) {
             return false;
         }
-        std::pop_heap(heap_.begin(), heap_.end(), worse_priority);
+        std::pop_heap(heap_.begin(), heap_.end());
         heap_.pop_back();
     }
     heap_.push_back(state);
-    std::push_heap(heap_.begin(), heap_.end(), worse_priority);
+    std::push_heap(heap_.begin(), heap_.end());
     return true;
 }
 
@@ -52,8 +48,7 @@ void TopStates::Pop() {
     if (heap_.empty()) {
         return;
     }
-    std::pop_heap(heap_.begin(), heap_.end(),
-        [](const State& a, const State& b) { return a.beam_score < b.beam_score; });
+    std::pop_heap(heap_.begin(), heap_.end());
     heap_.pop_back();
 }
 
@@ -67,18 +62,11 @@ bool TopStates::Remove(const State* state) {
         return false;
     }
     heap_.erase(it);
-    std::make_heap(heap_.begin(), heap_.end(),
-        [](const State& a, const State& b) { return a.beam_score < b.beam_score; });
+    std::make_heap(heap_.begin(), heap_.end());
     return true;
 }
 
 NetStates::NetStates() = default;
-
-bool NetStates::GetGlobalCutoff(float_t& score) const {
-    if (top_score_.empty()) return false;
-    score = top_score_.front().first;
-    return true;
-}
 
 void NetStates::Clear() {
     pos_map_.clear();
@@ -91,8 +79,7 @@ std::vector<State> NetStates::GetStates() const {
     for (const auto& pair : pos_map_) {
         result.insert(result.end(), pair.second.begin(), pair.second.end());
     }
-    std::sort(result.begin(), result.end(),
-        [](const State& a, const State& b) { return a.score < b.score; });
+    std::sort(result.begin(), result.end());
     return result;
 }
 
@@ -122,7 +109,7 @@ void NetStates::Insert(const State& state) {
         trace_bucket_found = true;
         trace_bucket_size_before = it->second.Size();
         if (trace_bucket_size_before != 0) {
-            trace_bucket_worst_before = it->second.Top().beam_score;
+            trace_bucket_worst_before = it->second.Top().score;
         }
     }
 #endif
@@ -147,7 +134,7 @@ void NetStates::Insert(const State& state) {
         inserted = emp_it->second.Push(state);
         state_count_increased =
             inserted && emp_it->second.Size() > bucket_size_before;
-        PushScoreHeap(state.beam_score, &emp_it->second);
+        PushScoreHeap(state.score, &emp_it->second);
     } else {
         TopStates& bucket = it->second;
         const std::size_t bucket_size_before = bucket.Size();
@@ -160,7 +147,7 @@ void NetStates::Insert(const State& state) {
             // replacement. Refresh the cached key before restoring the heap.
             const std::size_t heap_index = bucket.heap_idx;
             const float_t old_worst_score = top_score_[heap_index].first;
-            const float_t new_worst_score = bucket.Top().beam_score;
+            const float_t new_worst_score = bucket.Top().score;
             top_score_[heap_index].first = new_worst_score;
             // top_score_ is a max-heap: a worse (larger) bucket score
             // must move upward; a better (smaller) score must move down.
@@ -204,10 +191,10 @@ void NetStates::Insert(const State& state) {
                 for (const auto& candidate : bucket) {
                     const auto count = states_per_column.find(candidate.now);
                     if (count != states_per_column.end() && count->second > 1
-                            && (!selected_state || candidate.beam_score > selected_score)) {
+                            && (!selected_state || candidate.score > selected_score)) {
                         selected_bucket = &bucket;
                         selected_state = &candidate;
-                        selected_score = candidate.beam_score;
+                        selected_score = candidate.score;
                     }
                 }
             }
@@ -251,7 +238,7 @@ void NetStates::Insert(const State& state) {
                     }
                     pos_map_.erase(pos);
                 } else if (removed_bucket_top) {
-                    top_score_[bucket_heap_index].first = selected_bucket->Top().beam_score;
+                    top_score_[bucket_heap_index].first = selected_bucket->Top().score;
                     if (top_score_[bucket_heap_index].first > old_bucket_worst) {
                         AdjustUp(bucket_heap_index);
                     } else if (top_score_[bucket_heap_index].first < old_bucket_worst) {
@@ -277,7 +264,7 @@ void NetStates::Insert(const State& state) {
             const float_t root_score = top_score_.front().first;
             const float_t candidate_score =
                 candidate_bucket != nullptr && candidate_bucket->Size() != 0
-                    ? candidate_bucket->Top().beam_score : 0.0;
+                    ? candidate_bucket->Top().score : 0.0;
             std::size_t exact_ties = 0;
             std::size_t near_ties = 0;
             for (const auto& entry : top_score_) {
@@ -374,7 +361,7 @@ void NetStates::Insert(const State& state) {
             }
             pos_map_.erase(pos);
         } else {
-            top_score_[worst_index].first = worst->Top().beam_score;
+            top_score_[worst_index].first = worst->Top().score;
             if (top_score_[worst_index].first > old_worst_score) {
                 AdjustUp(worst_index);
             } else if (top_score_[worst_index].first < old_worst_score) {
