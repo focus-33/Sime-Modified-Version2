@@ -46,10 +46,10 @@ public final class RepeatedCandidateMemory {
     }
 
     /**
-     * Every explicit selection adds evidence. A candidate first selected below
-     * position five is promoted to the end of the top-five group (position five).
-     * Promotion order is persistent and stable; later selections do not jump it
-     * to the front of that group.
+     * Candidates selected at position five or later jump directly to first place
+     * on their first selection. Later selections do not automatically promote them
+     * again; candidates in positions two through four move up one position per pick.
+     * All automatic ordering is persisted.
      */
     public synchronized boolean recordSelection(String code, String text) {
         return recordSelection(code, text, -1);
@@ -64,14 +64,24 @@ public final class RepeatedCandidateMemory {
         long now = System.currentTimeMillis();
         long promotedAt = old == null ? 0L : old.promotedAt;
         int promotionRank = old == null ? -1 : old.promotionRank;
-        if (originalRank > 0) {
-            promotionRank = originalRank - 1;
-            // Move the selected item up one slot and shift the item it passes down.
-            // Existing promoted entries at or below the target slot must move down too.
+        // originalRank is zero-based: index 4 is the fifth visible candidate.
+        // A tail candidate jumps to first place only once. Its persisted promotionRank
+        // marks that automatic jump, so later picks cannot move it from fifth to fourth
+        // (or otherwise advance it again); manual CandidateTuning rules remain separate.
+        int targetRank = -1;
+        if (originalRank >= 4) {
+            if (old == null || old.promotionRank < 0) targetRank = 0;
+        } else if (originalRank > 0) {
+            // Positions two through four retain the one-position-per-pick rule.
+            targetRank = originalRank - 1;
+        }
+        if (targetRank >= 0) {
+            promotionRank = targetRank;
+            // Shift every other persisted promotion at or below the destination.
             for (Map.Entry<String, Entry> item : new java.util.ArrayList<>(entries.entrySet())) {
                 Entry other = item.getValue();
                 if (!other.code.equals(c) || item.getKey().equals(key)
-                        || other.promotionRank < promotionRank) continue;
+                        || other.promotionRank < targetRank) continue;
                 entries.put(item.getKey(), new Entry(other.code, other.text, other.score,
                         other.updatedAt, other.promotedAt, other.promotionRank + 1));
             }
@@ -92,7 +102,7 @@ public final class RepeatedCandidateMemory {
         return latest;
     }
 
-    /** Apply persisted one-position-per-selection candidate promotions. */
+    /** Apply persisted automatic candidate promotions in their saved order. */
     public synchronized void applyPromotions(String code,
             java.util.List<DecodeResult> candidates) {
         String c = normalizeCode(code);
