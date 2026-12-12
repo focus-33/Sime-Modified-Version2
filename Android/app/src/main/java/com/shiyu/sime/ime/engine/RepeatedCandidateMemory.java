@@ -15,8 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Persistent per-T9-code selection boosts. The most recently selected word
- * is placed first; previously selected words follow by accumulated boost.
+ * Persistent per-T9-code selection evidence. A single pick is recorded but
+ * has no ranking effect; repeated picks receive a bounded score that decays
+ * with the shared learning half-life.
  */
 public final class RepeatedCandidateMemory {
     private static final class Entry {
