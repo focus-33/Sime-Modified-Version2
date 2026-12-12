@@ -1,6 +1,7 @@
 #include "state.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #ifdef __ANDROID__
@@ -161,6 +162,32 @@ void NetStates::Insert(const State& state) {
         auto candidate_it = pos_map_.find(state.pos);
         TopStates* candidate_bucket =
             candidate_it == pos_map_.end() ? nullptr : &candidate_it->second;
+        bool trace_tie_protection_applied = false;
+#ifdef __ANDROID__
+        if (trace_wan_jing || is_target_wan_jing(worst->Top())) {
+            const float_t root_score = top_score_.front().first;
+            const float_t candidate_score =
+                candidate_bucket != nullptr && candidate_bucket->Size() != 0
+                    ? candidate_bucket->Top().score : 0.0;
+            std::size_t exact_ties = 0;
+            std::size_t near_ties = 0;
+            for (const auto& entry : top_score_) {
+                const float_t delta = std::fabs(entry.first - root_score);
+                if (entry.first == root_score) ++exact_ties;
+                if (delta <= 0.00001) ++near_ties;
+            }
+            __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                "wan_jing_heap_before incoming_target=%d root_target=%d "
+                "candidate_is_root=%d root_score=%.9g candidate_score=%.9g "
+                "exact_ties=%zu near_ties_1e5=%zu heap_size=%zu",
+                trace_wan_jing ? 1 : 0,
+                is_target_wan_jing(worst->Top()) ? 1 : 0,
+                worst == candidate_bucket ? 1 : 0,
+                static_cast<double>(root_score),
+                static_cast<double>(candidate_score),
+                exact_ties, near_ties, top_score_.size());
+        }
+#endif
         if (worst == candidate_bucket &&
             top_score_.size() > 1) {
             const float_t worst_score = top_score_.front().first;
@@ -173,6 +200,7 @@ void NetStates::Insert(const State& state) {
                 }
             }
             if (has_alternate_tie) {
+                trace_tie_protection_applied = true;
                 // Rebuild with a temporary tie-break: the current insertion
                 // bucket sorts behind other buckets at the same worst score.
                 // Rebuilding preserves the heap invariant and cached indices.
@@ -191,6 +219,14 @@ void NetStates::Insert(const State& state) {
             }
         }
 #ifdef __ANDROID__
+        if (trace_wan_jing || is_target_wan_jing(worst->Top())) {
+            __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                "wan_jing_heap_decision protection_applied=%d "
+                "evict_target=%d selected_score=%.9g",
+                trace_tie_protection_applied ? 1 : 0,
+                is_target_wan_jing(worst->Top()) ? 1 : 0,
+                static_cast<double>(top_score_.front().first));
+        }
         {
             const State& popped = worst->Top();
             if (is_target_wan_jing(popped)) {
