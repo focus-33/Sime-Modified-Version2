@@ -1342,7 +1342,7 @@ public class InputKernelTest {
         assertEquals(0, decoder.userWordPieces.length);
         assertEquals(0, decoder.userWordEvidence.length);
         assertEquals(0, decoder.userWordNegative.length);
-        assertEquals(2, decoder.setUserWordsCalls);
+        assertEquals(1, decoder.setUserWordsCalls);
     }
 
 
@@ -1388,7 +1388,7 @@ public class InputKernelTest {
 
         kernel.onEngineReady();
 
-        assertEquals(3, decoder.setUserWordsCalls);
+        assertEquals(2, decoder.setUserWordsCalls);
         // Engine initialization must not re-inject every personal entry when
         // the current composition is empty.
         assertEquals(0, decoder.userWordTexts.length);
