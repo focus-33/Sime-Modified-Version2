@@ -41,6 +41,7 @@ public:
 
     bool Push(const State& state);
     void Pop();
+    bool Remove(const State* state);
 
     const State& Top() const { return heap_.front(); }
     std::size_t Size() const { return heap_.size(); }
