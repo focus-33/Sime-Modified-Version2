@@ -1661,6 +1661,7 @@ public class InputKernelTest {
         LearnedSentenceStore learned = new LearnedSentenceStore(
                 new File(file.getParentFile(), "learned_sentences.txt"));
         learned.learn("QWERTY_SIMPLIFIED", "jichidehuoche", pinyin, "屐齿的火车");
+        learned.learn("QWERTY_SIMPLIFIED", "jichidehuoche", pinyin, "屐齿的火车");
         kernel.setLearnedSentenceStore(learned);
         // The incorrect phrase was already learned on an earlier mistaken selection.
         // It no longer carries native personal-word provenance, so correction must
