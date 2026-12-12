@@ -26,12 +26,14 @@ public final class RepeatedCandidateMemory {
         final int score;
         final long updatedAt;
         final long promotedAt;
-        Entry(String code, String text, int score, long updatedAt, long promotedAt) {
+        final int promotionRank;
+        Entry(String code, String text, int score, long updatedAt, long promotedAt, int promotionRank) {
             this.code = code;
             this.text = text;
             this.score = score;
             this.updatedAt = updatedAt;
             this.promotedAt = promotedAt;
+            this.promotionRank = promotionRank;
         }
     }
 
@@ -62,10 +64,12 @@ public final class RepeatedCandidateMemory {
         int score = old == null ? 1 : old.score + 1;
         long now = System.currentTimeMillis();
         long promotedAt = old == null ? 0L : old.promotedAt;
-        if (originalRank >= 5 && promotedAt == 0L) {
-            promotedAt = Math.max(now, latestPromotionTime(c) + 1L);
+        int promotionRank = old == null ? -1 : old.promotionRank;
+        if (originalRank >= 0) {
+            promotionRank = Math.max(0, originalRank - 1);
+            if (promotedAt == 0L) promotedAt = Math.max(now, latestPromotionTime(c) + 1L);
         }
-        entries.put(key, new Entry(c, text, score, now, promotedAt));
+        entries.put(key, new Entry(c, text, score, now, promotedAt, promotionRank));
         lastSelected.put(c, text);
         trim();
         save();
@@ -80,14 +84,14 @@ public final class RepeatedCandidateMemory {
         return latest;
     }
 
-    /** Move previously promoted tail candidates behind the first four candidates. */
+    /** Apply persisted one-position-per-selection candidate promotions. */
     public synchronized void applyPromotions(String code,
             java.util.List<DecodeResult> candidates) {
         String c = normalizeCode(code);
-        if (c.isEmpty() || candidates == null || candidates.size() <= 4) return;
+        if (c.isEmpty() || candidates == null || candidates.isEmpty()) return;
         java.util.List<Entry> promoted = new java.util.ArrayList<>();
         for (Entry entry : entries.values()) {
-            if (entry.code.equals(c) && entry.promotedAt > 0L) {
+            if (entry.code.equals(c) && entry.promotionRank >= 0) {
                 for (DecodeResult candidate : candidates) {
                     if (entry.text.equals(candidate.text)) {
                         promoted.add(entry);
@@ -97,28 +101,23 @@ public final class RepeatedCandidateMemory {
             }
         }
         if (promoted.isEmpty()) return;
-        java.util.Collections.sort(promoted,
-                (a, b) -> Long.compare(a.promotedAt, b.promotedAt));
-        java.util.List<DecodeResult> result = new java.util.ArrayList<>(candidates.size());
-        java.util.List<DecodeResult> tail = new java.util.ArrayList<>();
-        for (DecodeResult candidate : candidates) {
-            boolean isPromoted = false;
-            for (Entry entry : promoted) {
-                if (entry.text.equals(candidate.text)) { isPromoted = true; break; }
-            }
-            if (!isPromoted) tail.add(candidate);
-        }
-        int topCount = Math.min(4, tail.size());
-        result.addAll(tail.subList(0, topCount));
+        java.util.Collections.sort(promoted, (a, b) -> {
+            int rankOrder = Integer.compare(a.promotionRank, b.promotionRank);
+            return rankOrder != 0 ? rankOrder : Long.compare(a.promotedAt, b.promotedAt);
+        });
+        java.util.List<DecodeResult> result = new java.util.ArrayList<>(candidates);
         for (Entry entry : promoted) {
-            for (DecodeResult candidate : candidates) {
-                if (entry.text.equals(candidate.text) && !result.contains(candidate)) {
-                    result.add(candidate);
+            DecodeResult selected = null;
+            for (DecodeResult candidate : result) {
+                if (entry.text.equals(candidate.text)) {
+                    selected = candidate;
                     break;
                 }
             }
+            if (selected == null) continue;
+            result.remove(selected);
+            result.add(Math.min(entry.promotionRank, result.size()), selected);
         }
-        if (topCount < tail.size()) result.addAll(tail.subList(topCount, tail.size()));
         candidates.clear();
         candidates.addAll(result);
     }
@@ -177,9 +176,11 @@ public final class RepeatedCandidateMemory {
                         int score = Math.max(1, Integer.parseInt(p[3]));
                         long updated = Long.parseLong(p[4]);
                         long promotedAt = p.length >= 6 ? Long.parseLong(p[5]) : 0L;
+                        int promotionRank = p.length >= 7 ? Integer.parseInt(p[6])
+                                : (promotedAt > 0L ? 4 : -1);
                         if (!code.isEmpty() && !empty(text))
                             entries.put(key(code, text),
-                                    new Entry(code, text, score, updated, promotedAt));
+                                    new Entry(code, text, score, updated, promotedAt, promotionRank));
                     } else if (p.length == 3 && ("L".equals(p[0]) || "F".equals(p[0]))) {
                         String code = dec(p[1]), text = dec(p[2]);
                         if (!code.isEmpty() && !empty(text)) lastSelected.put(code, text);
@@ -201,7 +202,8 @@ public final class RepeatedCandidateMemory {
         for (Entry e : entries.values()) {
             data.append("C").append((char) 9).append(enc(e.code)).append((char) 9)
                     .append(enc(e.text)).append((char) 9).append(e.score).append((char) 9)
-                    .append(e.updatedAt).append((char) 9).append(e.promotedAt).append('\n');
+                    .append(e.updatedAt).append((char) 9).append(e.promotedAt)
+                    .append((char) 9).append(e.promotionRank).append('\n');
         }
         for (Map.Entry<String, String> e : lastSelected.entrySet()) {
             data.append("L").append((char) 9).append(enc(e.getKey())).append((char) 9)
