@@ -2408,26 +2408,31 @@ public class InputKernel {
             }
             out = corrected;
         }
-        // Selection learning is an independent ranking layer, not a mutation
-        // of decoder scores: latest explicit choice first, then prior choices by
-        // accumulated selection bonus (stable ties retain decoder-score order).
+        // Repeated direct T9 selections add a small, decaying score bonus.
+        // A single selection contributes zero, and the native/user ordering
+        // remains decisive unless the same candidate is confirmed repeatedly.
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
             final String codeForRanking = typedCode;
-            Collections.sort(out, (left, right) -> Integer.compare(
-                    repeatedCandidateMemory.selectionScore(codeForRanking, right.text),
-                    repeatedCandidateMemory.selectionScore(codeForRanking, left.text)));
-            String latest = repeatedCandidateMemory.lastSelected(typedCode);
-            if (latest != null) {
-                for (int i = 1; i < out.size(); i++) {
-                    if (latest.equals(out.get(i).text)) {
-                        DecodeResult selected = out.remove(i);
-                        out.add(0, selected);
-                        break;
-                    }
+            List<DecodeResult> adjusted = new ArrayList<>(out.size());
+            for (DecodeResult candidate : out) {
+                float boost = repeatedCandidateMemory.selectionScore(
+                        codeForRanking, candidate.text);
+                if (boost > 0f) {
+                    adjusted.add(new DecodeResult(candidate.text, candidate.units,
+                            candidate.consumed, candidate.tokenIds, candidate.score + boost,
+                            candidate.fuzzyMatchCount, candidate.fuzzyPenalty,
+                            candidate.containsPersonalWord));
+                } else {
+                    adjusted.add(candidate);
                 }
             }
+            Collections.sort(adjusted, (left, right) ->
+                    Float.compare(right.score, left.score));
+            out = adjusted;
         }
+        // Explicit user ordering rules take precedence over learned score adjustments.
+        if (tuning != null) out = new ArrayList<>(tuning.apply(out));
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
