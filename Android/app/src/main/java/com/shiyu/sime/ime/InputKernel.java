@@ -646,7 +646,7 @@ public class InputKernel {
                 personalCombinationMemory.removeInvolving(text, pinyin);
             }
             if (repeatedCandidateMemory != null) {
-                repeatedCandidateMemory.removeInvolving(text);
+                repeatedCandidateMemory.removeInvolving(encodeT9(pinyin), text);
             }
             if (personalWordEvidenceStore != null) {
                 personalWordEvidenceStore.remove(text, pinyin);
