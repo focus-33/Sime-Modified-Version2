@@ -65,9 +65,18 @@ public final class RepeatedCandidateMemory {
         long now = System.currentTimeMillis();
         long promotedAt = old == null ? 0L : old.promotedAt;
         int promotionRank = old == null ? -1 : old.promotionRank;
-        if (originalRank >= 0) {
-            promotionRank = Math.max(0, originalRank - 1);
-            if (promotedAt == 0L) promotedAt = Math.max(now, latestPromotionTime(c) + 1L);
+        if (originalRank > 0) {
+            promotionRank = originalRank - 1;
+            // Move the selected item up one slot and shift the item it passes down.
+            // Existing promoted entries at or below the target slot must move down too.
+            for (Map.Entry<String, Entry> item : new java.util.ArrayList<>(entries.entrySet())) {
+                Entry other = item.getValue();
+                if (!other.code.equals(c) || item.getKey().equals(key)
+                        || other.promotionRank < promotionRank) continue;
+                entries.put(item.getKey(), new Entry(other.code, other.text, other.score,
+                        other.updatedAt, other.promotedAt, other.promotionRank + 1));
+            }
+            promotedAt = Math.max(now, latestPromotionTime(c) + 1L);
         }
         entries.put(key, new Entry(c, text, score, now, promotedAt, promotionRank));
         lastSelected.put(c, text);
