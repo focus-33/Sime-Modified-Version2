@@ -739,7 +739,7 @@ public class InputKernel {
                     || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
             String[] reading = splitConfirmedPinyin(segmentPersonalPinyin(entry.pinyin));
             if (reading.length < confirmed
-                    || !matchesSyllables(prefix, 0, reading, 0, confirmed)) continue;
+                    || !matchesManualReading(prefix, reading)) continue;
             String key = entry.text + "\u0000" + entry.pinyin;
             if (activeKeys.add(key)) active.add(entry);
         }
