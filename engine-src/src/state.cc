@@ -153,7 +153,33 @@ void NetStates::Insert(const State& state) {
     }
 
     while (state_size_ > max_states_ && !top_score_.empty()) {
-        TopStates* worst = top_score_.front().second;
+        // T9 paths at different input offsets are not interchangeable:
+        // preserve at least one live state for every offset while another
+        // offset has redundant states available for global pruning.
+        std::size_t worst_index = 0;
+        if (preserve_columns_) {
+            std::map<std::size_t, std::size_t> states_per_column;
+            for (const auto& entry : pos_map_) {
+                for (const auto& candidate : entry.second) {
+                    ++states_per_column[candidate.now];
+                }
+            }
+            bool found_redundant_column = false;
+            float_t worst_redundant_score =
+                -std::numeric_limits<float_t>::infinity();
+            for (std::size_t i = 0; i < top_score_.size(); ++i) {
+                const State& bucket_worst = top_score_[i].second->Top();
+                const auto count = states_per_column.find(bucket_worst.now);
+                if (count != states_per_column.end() && count->second > 1
+                        && (!found_redundant_column
+                            || top_score_[i].first > worst_redundant_score)) {
+                    found_redundant_column = true;
+                    worst_redundant_score = top_score_[i].first;
+                    worst_index = i;
+                }
+            }
+        }
+        TopStates* worst = top_score_[worst_index].second;
 
         // If the just-updated bucket contains the newly inserted state, do not
         // evict that bucket solely because it ties for the worst global score.
@@ -247,14 +273,30 @@ void NetStates::Insert(const State& state) {
             }
         }
 #endif
+        const float_t old_worst_score = top_score_[worst_index].first;
         worst->Pop();
         if (worst->Size() == 0) {
-            Scorer::Pos pos = worst->pos;
-            PopScoreHeap();
+            const Scorer::Pos pos = worst->pos;
+            top_score_[worst_index] = top_score_.back();
+            top_score_.pop_back();
+            if (worst_index < top_score_.size()) {
+                RefreshTopIndex(worst_index);
+                if (worst_index > 0
+                        && top_score_[(worst_index - 1) / 2].first
+                            < top_score_[worst_index].first) {
+                    AdjustUp(worst_index);
+                } else {
+                    AdjustDown(worst_index);
+                }
+            }
             pos_map_.erase(pos);
         } else {
-            top_score_.front().first = worst->Top().score;
-            AdjustDown(0);
+            top_score_[worst_index].first = worst->Top().score;
+            if (top_score_[worst_index].first > old_worst_score) {
+                AdjustUp(worst_index);
+            } else if (top_score_[worst_index].first < old_worst_score) {
+                AdjustDown(worst_index);
+            }
         }
         --state_size_;
     }
