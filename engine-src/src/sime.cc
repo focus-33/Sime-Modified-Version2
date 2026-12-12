@@ -1019,6 +1019,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     for (auto& col : net) {
         col.states.SetMaxTop(T9BeamSize);
         col.states.SetMaxStates(T9GlobalBeamSize);
+        col.states.SetPreserveColumns(true);
     }
     State init = InitialState(context);
     net[0].states.Insert(init);
