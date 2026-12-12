@@ -313,17 +313,20 @@ public class InputKernelTest {
                 null, preferences.lastSelected("54244"));
         assertEquals("syllable-confirmed phrase learning must stay separate from direct T9 choices",
                 0f, preferences.selectionScore("54244", "屐齿"), 0f);
-        assertTrue("the committed prefix word must now be recorded",
-                store.find("T9_SIMPLIFIED", "54244").stream()
+        assertTrue("the committed prefix word must be stored as evidence",
+                store.entries().stream()
                         .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
-        LearnedSentenceStore.Entry learnedPrefix = store.find("T9_SIMPLIFIED", "54244")
-                .stream().filter(e -> "屐齿".equals(e.text)).findFirst().orElse(null);
+        assertTrue("one confirmation must not yet expose the learned phrase",
+                store.find("T9_SIMPLIFIED", "54244").isEmpty());
+        LearnedSentenceStore.Entry learnedPrefix = store.entries().stream()
+                .filter(e -> "屐齿".equals(e.text)).findFirst().orElse(null);
         assertTrue(learnedPrefix != null);
         assertEquals("ji'chi", learnedPrefix.pinyin);
         LearningFileIO.flushPendingWrites();
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
-        assertTrue(reloaded.find("T9_SIMPLIFIED", "54244").stream()
+        assertTrue(reloaded.entries().stream()
                 .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
+        assertTrue(reloaded.find("T9_SIMPLIFIED", "54244").isEmpty());
 
         // A second independent selection reaches the two-use threshold.
         kernel.onKey(SimeKey.clear());
@@ -451,10 +454,8 @@ public class InputKernelTest {
 
         assertEquals("the native language-model winner must remain first",
                 "里", candidates().get(0).text);
-        assertTrue("the exact learned candidate must remain available",
-                candidates().stream().anyMatch(c -> "理".equals(c.text)));
-        assertEquals("the exact learned fallback should follow the native winner",
-                "理", candidates().get(1).text);
+        assertTrue("one learned confirmation must not add an exact fallback candidate",
+                candidates().stream().noneMatch(c -> "理".equals(c.text)));
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
