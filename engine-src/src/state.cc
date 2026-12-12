@@ -214,7 +214,7 @@ void NetStates::Insert(const State& state) {
                 exact_ties, near_ties, top_score_.size());
         }
 #endif
-        if (worst == candidate_bucket &&
+        if (worst_index == 0 && worst == candidate_bucket &&
             top_score_.size() > 1) {
             const float_t worst_score = top_score_.front().first;
             bool has_alternate_tie = false;
