@@ -13,6 +13,8 @@ namespace sime {
 
 struct State {
     float_t score = 0.0;
+    // Search-only A* estimate; final ranking always uses score.
+    float_t beam_score = 0.0;
     std::size_t now = 0;
     Scorer::Pos pos{};
     const State* backtrace_state = nullptr;
@@ -31,7 +33,7 @@ struct State {
           std::int32_t backtrace_user = -1);
 
     bool operator<(const State& r) const {
-        return score < r.score;
+        return beam_score < r.beam_score;
     }
 };
 
