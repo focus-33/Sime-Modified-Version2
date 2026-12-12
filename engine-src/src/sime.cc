@@ -1649,13 +1649,20 @@ void Sime::Process(std::vector<Node>& net,
         // A small, deterministic budget per input position. Only candidates
         // close to the current global cutoff are considered.
         std::size_t lookahead_budget = 8;
+#ifdef __ANDROID__
+        const auto lookahead_started = std::chrono::steady_clock::now();
+        std::size_t lookahead_evaluations = 0;
+        std::size_t lookahead_score_calls = 0;
+#endif
         std::vector<const State*> source_states;
         source_states.reserve(128);
         for (auto it = column.states.begin(); it != column.states.end(); ++it) {
             source_states.push_back(&*it);
         }
-        std::stable_sort(source_states.begin(), source_states.end(),
-            [](const State* a, const State* b) { return a->score < b->score; });
+        if (contextual_t9_pruning) {
+            std::stable_sort(source_states.begin(), source_states.end(),
+                [](const State* a, const State* b) { return a->score < b->score; });
+        }
         // Cache up to three direct-to-end continuation edges and their
         // context-free baseline per destination column.
         struct LookaheadEdge {
@@ -1688,12 +1695,18 @@ void Sime::Process(std::vector<Node>& net,
                     const float_t baseline =
                         scorer_.ScoreMove(Scorer::Pos{}, entry.second,
                                           baseline_pos) + entry.first;
+#ifdef __ANDROID__
+                    ++lookahead_score_calls;
+#endif
                     lookahead_edges[destination].push_back(
                         {entry.second, entry.first, baseline});
                 }
             }
             const auto& continuations = lookahead_edges[destination];
             if (continuations.empty()) return false;
+#ifdef __ANDROID__
+            ++lookahead_evaluations;
+#endif
             float_t best_context = std::numeric_limits<float_t>::infinity();
             float_t best_baseline = std::numeric_limits<float_t>::infinity();
             for (const auto& edge : continuations) {
@@ -1701,6 +1714,9 @@ void Sime::Process(std::vector<Node>& net,
                 const float_t contextual =
                     scorer_.ScoreMove(candidate.pos, edge.id, next_pos)
                     + edge.penalty;
+#ifdef __ANDROID__
+                ++lookahead_score_calls;
+#endif
                 if (contextual < best_context) best_context = contextual;
                 if (edge.baseline < best_baseline) best_baseline = edge.baseline;
             }
@@ -1903,6 +1919,15 @@ void Sime::Process(std::vector<Node>& net,
                 }
             }
         }
+#ifdef __ANDROID__
+        const auto lookahead_elapsed =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - lookahead_started).count();
+        __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+            "lookahead col=%zu evaluated=%zu score_calls=%zu elapsed_us=%lld budget_left=%zu",
+            col, lookahead_evaluations, lookahead_score_calls,
+            static_cast<long long>(lookahead_elapsed), lookahead_budget);
+#endif
     }
 }
 
