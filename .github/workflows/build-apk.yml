@@ -97,7 +97,7 @@ jobs:
             --tests com.shiyu.sime.ime.engine.ContextualSelectionMemoryTest \
             --tests com.shiyu.sime.ime.engine.PersonalCombinationMemoryTest \
             --tests com.shiyu.sime.ime.engine.FuzzyPinyinEngineTest \
-            --tests com.shiyu.sime.ime.engine.FuzzyPinyinDecoderTest
+            --tests com.shiyu.sime.ime.engine.FuzzyPinyinDecoderTest \
             --tests com.shiyu.sime.ime.engine.RepeatedCandidateMemoryTest
 
       - name: Build release APK
