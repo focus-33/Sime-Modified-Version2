@@ -2279,7 +2279,6 @@ public class InputKernel {
                 decoded = merged;
             }
         }
-        if (tuning != null) decoded = new ArrayList<>(tuning.apply(decoded));
 
         List<DecodeResult> out = new ArrayList<>(learnedCandidates.size()
                 + manualCandidates.size() + personalCandidates.size() + decoded.size());
@@ -2389,7 +2388,6 @@ public class InputKernel {
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
-        if (tuning != null) out = new ArrayList<>(tuning.apply(out));
         if (!privateField && personalCombinationMemory != null && !out.isEmpty()
                 && !typedCode.isEmpty()) {
             List<DecodeResult> corrected = new ArrayList<>(out.size());
@@ -2426,7 +2424,8 @@ public class InputKernel {
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
             repeatedCandidateMemory.applyPromotions(typedCode, out);
         }
-        // Explicit user ordering rules take precedence over learned score adjustments.
+        // Apply user-defined ordering once, to the final candidate set, after all
+        // automatic learning and filtering. Manual rules therefore remain authoritative.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
