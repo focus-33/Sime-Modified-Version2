@@ -164,18 +164,29 @@ void NetStates::Insert(const State& state) {
         if (worst == candidate_bucket &&
             top_score_.size() > 1) {
             const float_t worst_score = top_score_.front().first;
-            std::size_t alternate_index = top_score_.size();
+            bool has_alternate_tie = false;
             for (std::size_t i = 1; i < top_score_.size(); ++i) {
                 if (top_score_[i].first == worst_score &&
                     top_score_[i].second != candidate_bucket) {
-                    alternate_index = i;
+                    has_alternate_tie = true;
                     break;
                 }
             }
-            if (alternate_index < top_score_.size()) {
-                std::swap(top_score_[0], top_score_[alternate_index]);
-                RefreshTopIndex(0);
-                RefreshTopIndex(alternate_index);
+            if (has_alternate_tie) {
+                // Rebuild with a temporary tie-break: the current insertion
+                // bucket sorts behind other buckets at the same worst score.
+                // Rebuilding preserves the heap invariant and cached indices.
+                std::make_heap(top_score_.begin(), top_score_.end(),
+                    [candidate_bucket](const auto& left, const auto& right) {
+                        if (left.first != right.first) {
+                            return left.first < right.first;
+                        }
+                        return left.second == candidate_bucket &&
+                               right.second != candidate_bucket;
+                    });
+                for (std::size_t i = 0; i < top_score_.size(); ++i) {
+                    RefreshTopIndex(i);
+                }
                 worst = top_score_.front().second;
             }
         }
