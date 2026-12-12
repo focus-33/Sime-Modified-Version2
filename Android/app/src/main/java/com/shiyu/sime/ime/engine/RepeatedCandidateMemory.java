@@ -65,23 +65,16 @@ public final class RepeatedCandidateMemory {
         return e == null ? 0 : e.score;
     }
 
-    /** Remove every preference attached to a personal-dictionary entry being deleted. */
-    public synchronized void removeInvolving(String text) {
-        if (empty(text)) return;
+    /** Remove only the exact T9-code/text preference attached to a deleted entry. */
+    public synchronized void removeInvolving(String code, String text) {
+        String normalizedCode = normalizeCode(code);
+        if (normalizedCode.isEmpty() || empty(text)) return;
         boolean changed = false;
-        Iterator<Map.Entry<String, Entry>> it = entries.entrySet().iterator();
-        while (it.hasNext()) {
-            if (text.equals(it.next().getValue().text)) {
-                it.remove();
-                changed = true;
-            }
-        }
-        Iterator<Map.Entry<String, String>> active = lastSelected.entrySet().iterator();
-        while (active.hasNext()) {
-            if (text.equals(active.next().getValue())) {
-                active.remove();
-                changed = true;
-            }
+        Entry removed = entries.remove(key(normalizedCode, text));
+        if (removed != null) changed = true;
+        if (text.equals(lastSelected.get(normalizedCode))) {
+            lastSelected.remove(normalizedCode);
+            changed = true;
         }
         if (changed) save();
     }
