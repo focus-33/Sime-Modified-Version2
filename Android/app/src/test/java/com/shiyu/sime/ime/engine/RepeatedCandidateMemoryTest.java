@@ -32,6 +32,22 @@ public class RepeatedCandidateMemoryTest {
         promotion.applyPromotions("2424", ranked);
         assertEquals("词5", ranked.get(4).text);
         assertEquals("词6", ranked.get(5).text);
+        // Every subsequent explicit pick advances one additional visible position.
+        java.util.List<DecodeResult> advancing = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) advancing.add(new DecodeResult("项" + i, "xiang", 1));
+        promotion.recordSelection("3333", "项3", 3);
+        promotion.applyPromotions("3333", advancing);
+        assertEquals("项3", advancing.get(2).text);
+        promotion.recordSelection("3333", "项3", 2);
+        advancing.clear();
+        for (int i = 0; i < 6; i++) advancing.add(new DecodeResult("项" + i, "xiang", 1));
+        promotion.applyPromotions("3333", advancing);
+        assertEquals("项3", advancing.get(1).text);
+        promotion.recordSelection("3333", "项3", 1);
+        advancing.clear();
+        for (int i = 0; i < 6; i++) advancing.add(new DecodeResult("项" + i, "xiang", 1));
+        promotion.applyPromotions("3333", advancing);
+        assertEquals("项3", advancing.get(0).text);
         RepeatedCandidateMemory restoredPromotion = new RepeatedCandidateMemory(promotionFile);
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
