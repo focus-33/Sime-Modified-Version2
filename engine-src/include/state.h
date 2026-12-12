@@ -41,7 +41,6 @@ public:
 
     bool Push(const State& state);
     void Pop();
-    bool Remove(const State* state);
 
     const State& Top() const { return heap_.front(); }
     std::size_t Size() const { return heap_.size(); }
@@ -70,8 +69,6 @@ public:
     NetStates();
 
     void SetMaxTop(std::size_t max_top) { max_top_ = max_top; }
-    void SetMaxStates(std::size_t max_states) { max_states_ = max_states; }
-    void SetPreserveColumns(bool preserve) { preserve_columns_ = preserve; }
     void Clear();
     void Insert(const State& state);
 
@@ -110,13 +107,11 @@ private:
     void AdjustDown(std::size_t node);
 
 private:
-    static constexpr std::size_t DefaultBeamSize = 48;
+    static constexpr std::size_t BeamSize = 48;
 
     PosMap pos_map_;
     std::size_t state_size_ = 0;
     std::size_t max_top_ = 2;
-    std::size_t max_states_ = DefaultBeamSize;
-    bool preserve_columns_ = false;
 
     // Score-heap of (worst-score-in-bucket, bucket-ptr). Bucket pointers are
     // stable because std::map node addresses don't move on insert/erase of

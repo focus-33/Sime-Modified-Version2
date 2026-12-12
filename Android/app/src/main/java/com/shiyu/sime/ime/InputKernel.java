@@ -1915,43 +1915,6 @@ public class InputKernel {
         return -1;
     }
 
-    private static final String T9_JAVA_DIAG_DIGITS = "92654647369664643";
-    private static final String T9_JAVA_DIAG_TAG = "SimeT9JavaDiag";
-    private static final String T9_JAVA_DIAG_TARGET = "万径人踪灭";
-
-    private static void logT9JavaTarget(String stage, String digits,
-                                        List<DecodeResult> results) {
-        if (!T9_JAVA_DIAG_DIGITS.equals(digits)) return;
-        int rank = -1;
-        DecodeResult target = null;
-        for (int i = 0; i < results.size(); i++) {
-            DecodeResult r = results.get(i);
-            if (r != null && T9_JAVA_DIAG_TARGET.equals(r.text)) {
-                rank = i + 1;
-                target = r;
-                break;
-            }
-        }
-        if (target == null) {
-            Log.i(T9_JAVA_DIAG_TAG, stage + " count=" + results.size()
-                    + " target=ABSENT");
-        } else {
-            Log.i(T9_JAVA_DIAG_TAG, stage + " count=" + results.size()
-                    + " target=PRESENT rank=" + rank
-                    + " units=" + target.units + " consumed=" + target.consumed
-                    + " score=" + target.score
-                    + " tokens=" + java.util.Arrays.toString(target.tokenIds));
-        }
-    }
-
-    private static void logT9JavaTarget(String stage, String digits,
-                                        DecodeResult[] results) {
-        if (!T9_JAVA_DIAG_DIGITS.equals(digits)) return;
-        List<DecodeResult> list = new ArrayList<>(results.length);
-        Collections.addAll(list, results);
-        logT9JavaTarget(stage, digits, list);
-    }
-
     /** Synchronous decode on engine thread. */
     private void decode() {
         if (!isChineseLike() || state.buffer.isEmpty()) {
@@ -2016,7 +1979,7 @@ public class InputKernel {
         } else {
             raw = new DecodeResult[0];
         }
-        logT9JavaTarget("kernel_raw", decodeDigits, raw);
+
 
         List<DecodeResult> learnedCandidates = new ArrayList<>();
         // [PD-V15] words learned earlier, matched only at the start of longer input
@@ -2208,7 +2171,6 @@ public class InputKernel {
             }
         }
         if (tuning != null) decoded = new ArrayList<>(tuning.apply(decoded));
-        logT9JavaTarget("kernel_decoded_after_tuning", decodeDigits, decoded);
 
         List<DecodeResult> out = new ArrayList<>(learnedCandidates.size()
                 + manualCandidates.size() + personalCandidates.size() + decoded.size());
@@ -2272,7 +2234,6 @@ public class InputKernel {
         for (DecodeResult personal : personalCandidates) {
             if (seenKeys.add(candidateKey(personal))) out.add(personal);
         }
-        logT9JavaTarget("kernel_out_before_manual_group", decodeDigits, out);
         // [PD-V10] The first undecided syllable was tapped in the left panel: it is as
         // certain as full-keyboard input. Offer every character of that syllable (plus
         // matching single-syllable personal-dictionary words) and nothing else; the
@@ -2315,13 +2276,11 @@ public class InputKernel {
             }
             out = grouped;
         }
-        logT9JavaTarget("kernel_after_manual_group", decodeDigits, out);
 
         // [PD-V5] User ordering rules (升序/降序/移动到首位/末尾) apply to EVERY candidate,
         // including learned and personal-dictionary ones. They start with high priority
         // but are no longer immune to the user's own adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
-        logT9JavaTarget("kernel_after_candidate_tuning", decodeDigits, out);
         if (!privateField && personalCombinationMemory != null && !out.isEmpty()
                 && !typedCode.isEmpty()) {
             List<DecodeResult> corrected = new ArrayList<>(out.size());
@@ -2343,7 +2302,6 @@ public class InputKernel {
             }
             out = corrected;
         }
-        logT9JavaTarget("kernel_after_personal_rejection", decodeDigits, out);
         // Selection learning is an independent ranking layer, not a mutation
         // of decoder scores: latest explicit choice first, then prior choices by
         // accumulated selection bonus (stable ties retain decoder-score order).
@@ -2364,7 +2322,6 @@ public class InputKernel {
                 }
             }
         }
-        logT9JavaTarget("kernel_final", decodeDigits, out);
         DecodeResult topCandidate = out.isEmpty() ? null : out.get(0);
         candidates = out;
 
