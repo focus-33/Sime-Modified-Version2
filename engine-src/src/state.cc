@@ -52,6 +52,20 @@ void TopStates::Pop() {
     heap_.pop_back();
 }
 
+bool TopStates::Remove(const State* state) {
+    if (state == nullptr) {
+        return false;
+    }
+    const auto it = std::find_if(heap_.begin(), heap_.end(),
+        [state](const State& candidate) { return &candidate == state; });
+    if (it == heap_.end()) {
+        return false;
+    }
+    heap_.erase(it);
+    std::make_heap(heap_.begin(), heap_.end());
+    return true;
+}
+
 NetStates::NetStates() = default;
 
 void NetStates::Clear() {
@@ -164,19 +178,75 @@ void NetStates::Insert(const State& state) {
                     ++states_per_column[candidate.now];
                 }
             }
-            bool found_redundant_column = false;
-            float_t worst_redundant_score =
+
+            // Search every state, not only each bucket's heap root. A bucket
+            // may contain a removable duplicate-column state below its root;
+            // ignoring it can incorrectly fall back to evicting a unique path.
+            TopStates* selected_bucket = nullptr;
+            const State* selected_state = nullptr;
+            float_t selected_score =
                 -std::numeric_limits<float_t>::infinity();
-            for (std::size_t i = 0; i < top_score_.size(); ++i) {
-                const State& bucket_worst = top_score_[i].second->Top();
-                const auto count = states_per_column.find(bucket_worst.now);
-                if (count != states_per_column.end() && count->second > 1
-                        && (!found_redundant_column
-                            || top_score_[i].first > worst_redundant_score)) {
-                    found_redundant_column = true;
-                    worst_redundant_score = top_score_[i].first;
-                    worst_index = i;
+            for (auto& entry : pos_map_) {
+                TopStates& bucket = entry.second;
+                for (const auto& candidate : bucket) {
+                    const auto count = states_per_column.find(candidate.now);
+                    if (count != states_per_column.end() && count->second > 1
+                            && (!selected_state || candidate.score > selected_score)) {
+                        selected_bucket = &bucket;
+                        selected_state = &candidate;
+                        selected_score = candidate.score;
+                    }
                 }
+            }
+
+            if (selected_bucket != nullptr && selected_state != nullptr) {
+                const State evicted = *selected_state;
+                const bool removed_bucket_top = selected_state == &selected_bucket->Top();
+                const std::size_t bucket_heap_index = selected_bucket->heap_idx;
+                const float_t old_bucket_worst =
+                    top_score_[bucket_heap_index].first;
+                selected_bucket->Remove(selected_state);
+
+#ifdef __ANDROID__
+                if (trace_wan_jing || is_target_wan_jing(evicted)) {
+                    __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                        "wan_jing_column_prune selected_now=%zu selected_score=%.5f "
+                        "selected_target=%d removed_bucket_top=%d bucket_size=%zu",
+                        evicted.now, static_cast<double>(evicted.score),
+                        is_target_wan_jing(evicted) ? 1 : 0,
+                        removed_bucket_top ? 1 : 0, selected_bucket->Size());
+                }
+                if (is_target_wan_jing(evicted)) {
+                    __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                        "wan_jing_evicted stage=column_duplicate now=%zu score=%.5f",
+                        evicted.now, static_cast<double>(evicted.score));
+                }
+#endif
+                if (selected_bucket->Size() == 0) {
+                    const Scorer::Pos pos = selected_bucket->pos;
+                    top_score_[bucket_heap_index] = top_score_.back();
+                    top_score_.pop_back();
+                    if (bucket_heap_index < top_score_.size()) {
+                        RefreshTopIndex(bucket_heap_index);
+                        if (bucket_heap_index > 0
+                                && top_score_[(bucket_heap_index - 1) / 2].first
+                                    < top_score_[bucket_heap_index].first) {
+                            AdjustUp(bucket_heap_index);
+                        } else {
+                            AdjustDown(bucket_heap_index);
+                        }
+                    }
+                    pos_map_.erase(pos);
+                } else if (removed_bucket_top) {
+                    top_score_[bucket_heap_index].first = selected_bucket->Top().score;
+                    if (top_score_[bucket_heap_index].first > old_bucket_worst) {
+                        AdjustUp(bucket_heap_index);
+                    } else if (top_score_[bucket_heap_index].first < old_bucket_worst) {
+                        AdjustDown(bucket_heap_index);
+                    }
+                }
+                --state_size_;
+                continue;
             }
         }
         TopStates* worst = top_score_[worst_index].second;
