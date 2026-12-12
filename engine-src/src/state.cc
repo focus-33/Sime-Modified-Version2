@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <limits>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 namespace sime {
 
 State::State(float_t score,
@@ -65,8 +69,31 @@ std::vector<State> NetStates::GetStates() const {
 }
 
 void NetStates::Insert(const State& state) {
+#ifdef __ANDROID__
+    // Narrow diagnostic for the "万径" edge in the long T9 regression case.
+    const bool trace_wan_jing =
+        state.now == 7 && state.backtrace_token == 66902
+        && state.backtrace_state != nullptr
+        && state.backtrace_state->now == 3
+        && state.backtrace_state->backtrace_token == 130576;
+    const std::size_t trace_state_size_before = state_size_;
+    std::size_t trace_bucket_size_before = 0;
+    float_t trace_bucket_worst_before = 0.0;
+    bool trace_bucket_found = false;
+    std::size_t trace_global_evictions = 0;
+    bool trace_candidate_evicted = false;
+#endif
     auto it = pos_map_.find(state.pos);
     bool inserted = false;
+#ifdef __ANDROID__
+    if (trace_wan_jing && it != pos_map_.end()) {
+        trace_bucket_found = true;
+        trace_bucket_size_before = it->second.Size();
+        if (trace_bucket_size_before != 0) {
+            trace_bucket_worst_before = it->second.Top().score;
+        }
+    }
+#endif
 
     if (it == pos_map_.end()) {
         auto [emp_it, ok] = pos_map_.emplace(state.pos, TopStates(max_top_));
@@ -89,6 +116,17 @@ void NetStates::Insert(const State& state) {
 
     while (state_size_ > BeamSize && !top_score_.empty()) {
         TopStates* worst = top_score_.front().second;
+#ifdef __ANDROID__
+        if (trace_wan_jing) {
+            const State& popped = worst->Top();
+            ++trace_global_evictions;
+            if (popped.now == state.now
+                    && popped.backtrace_state == state.backtrace_state
+                    && popped.backtrace_token == state.backtrace_token) {
+                trace_candidate_evicted = true;
+            }
+        }
+#endif
         worst->Pop();
         if (worst->Size() == 0) {
             Scorer::Pos pos = worst->pos;
@@ -100,6 +138,32 @@ void NetStates::Insert(const State& state) {
         }
         --state_size_;
     }
+#ifdef __ANDROID__
+    if (trace_wan_jing) {
+        bool present = false;
+        const auto target_bucket = pos_map_.find(state.pos);
+        if (target_bucket != pos_map_.end()) {
+            for (const auto& retained : target_bucket->second) {
+                if (retained.now == state.now
+                        && retained.backtrace_state == state.backtrace_state
+                        && retained.backtrace_token == state.backtrace_token) {
+                    present = true;
+                    break;
+                }
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+            "wan_jing_netstates bucket_found=%d bucket_before=%zu "
+            "bucket_worst_before=%.5f max_top=%zu candidate_score=%.5f "
+            "push=%d state_before=%zu state_after=%zu global_evictions=%zu "
+            "candidate_evicted=%d present=%d",
+            trace_bucket_found ? 1 : 0, trace_bucket_size_before,
+            static_cast<double>(trace_bucket_worst_before), max_top_,
+            static_cast<double>(state.score), inserted ? 1 : 0,
+            trace_state_size_before, state_size_, trace_global_evictions,
+            trace_candidate_evicted ? 1 : 0, present ? 1 : 0);
+    }
+#endif
 }
 
 void NetStates::PushScoreHeap(float_t score, TopStates* bucket) {
