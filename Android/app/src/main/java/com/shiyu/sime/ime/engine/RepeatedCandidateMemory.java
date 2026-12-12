@@ -171,7 +171,7 @@ public final class RepeatedCandidateMemory {
             while ((line = reader.readLine()) != null) {
                 String[] p = line.split(String.valueOf((char) 9), -1);
                 try {
-                    if ((p.length == 5 || p.length == 6) && "C".equals(p[0])) {
+                    if ((p.length == 5 || p.length == 6 || p.length == 7) && "C".equals(p[0])) {
                         String code = dec(p[1]), text = dec(p[2]);
                         int score = Math.max(1, Integer.parseInt(p[3]));
                         long updated = Long.parseLong(p[4]);
