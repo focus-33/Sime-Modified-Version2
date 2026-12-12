@@ -12,7 +12,7 @@ public class RepeatedCandidateMemoryTest {
     @Test
     public void oneSelectionHasNoRankingEffectAndRepeatedSelectionsGainDecayingBoost() throws Exception {
         File file = File.createTempFile("sime-repeat-candidate", ".txt");
-        // The first pick from position five or later jumps directly to first place.
+        // The first pick from position five or later jumps directly to fifth place.
         File promotionFile = File.createTempFile("sime-tail-promotion", ".txt");
         //noinspection ResultOfMethodCallIgnored
         promotionFile.delete();
@@ -21,11 +21,11 @@ public class RepeatedCandidateMemoryTest {
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
         promotion.recordSelection("2424", "词5", 5);
         promotion.applyPromotions("2424", ranked);
-        assertEquals("词5", ranked.get(0).text);
-        assertEquals("词0", ranked.get(1).text);
-        assertEquals("词1", ranked.get(2).text);
-        assertEquals("词2", ranked.get(3).text);
-        assertEquals("词3", ranked.get(4).text);
+        assertEquals("词0", ranked.get(0).text);
+        assertEquals("词1", ranked.get(1).text);
+        assertEquals("词2", ranked.get(2).text);
+        assertEquals("词3", ranked.get(3).text);
+        assertEquals("词5", ranked.get(4).text);
         assertEquals("词4", ranked.get(5).text);
         assertEquals("词6", ranked.get(6).text);
         // Re-selecting an automatically promoted tail candidate does not advance it again.
@@ -33,16 +33,18 @@ public class RepeatedCandidateMemoryTest {
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
         promotion.applyPromotions("2424", ranked);
-        assertEquals("词5", ranked.get(0).text);
-        // A different tail candidate also jumps to first, preserving the previous order.
+        assertEquals("词5", ranked.get(4).text);
+        // A different tail candidate also jumps to fifth, preserving tail order.
         promotion.recordSelection("2424", "词6", 6);
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
         promotion.applyPromotions("2424", ranked);
-        assertEquals("词6", ranked.get(0).text);
-        assertEquals("词5", ranked.get(1).text);
-        assertEquals("词0", ranked.get(2).text);
-        assertEquals("词1", ranked.get(3).text);
+        assertEquals("词0", ranked.get(0).text);
+        assertEquals("词1", ranked.get(1).text);
+        assertEquals("词2", ranked.get(2).text);
+        assertEquals("词3", ranked.get(3).text);
+        assertEquals("词6", ranked.get(4).text);
+        assertEquals("词5", ranked.get(5).text);
         // Positions two through four still advance one place per selection.
         java.util.List<DecodeResult> advancing = new java.util.ArrayList<>();
         for (int i = 0; i < 6; i++) advancing.add(new DecodeResult("项" + i, "xiang", 1));
@@ -72,8 +74,12 @@ public class RepeatedCandidateMemoryTest {
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
         restoredPromotion.applyPromotions("2424", ranked);
-        assertEquals("词6", ranked.get(0).text);
-        assertEquals("词5", ranked.get(1).text);
+        assertEquals("词0", ranked.get(0).text);
+        assertEquals("词1", ranked.get(1).text);
+        assertEquals("词2", ranked.get(2).text);
+        assertEquals("词3", ranked.get(3).text);
+        assertEquals("词6", ranked.get(4).text);
+        assertEquals("词5", ranked.get(5).text);
         //noinspection ResultOfMethodCallIgnored
         promotionFile.delete();
         //noinspection ResultOfMethodCallIgnored
