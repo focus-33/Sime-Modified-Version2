@@ -312,7 +312,7 @@ public class InputKernelTest {
         assertEquals("a phrase assembled after explicit ji + chi picks must not enter direct-code ranking",
                 null, preferences.lastSelected("54244"));
         assertEquals("syllable-confirmed phrase learning must stay separate from direct T9 choices",
-                0, preferences.selectionScore("54244", "屐齿"));
+                0f, preferences.selectionScore("54244", "屐齿"), 0f);
         assertTrue("the committed prefix word must now be recorded",
                 store.find("T9_SIMPLIFIED", "54244").stream()
                         .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
@@ -362,16 +362,32 @@ public class InputKernelTest {
         assertTrue("the alternative whole-code candidate should be selectable",
                 chickenWingsIndex >= 0);
         kernel.onCandidatePick(chickenWingsIndex);
-        assertEquals("a direct whole-code pick becomes the latest selection",
+        assertEquals("a direct whole-code pick is still recorded",
                 "鸡翅", preferences.lastSelected("54244"));
-        assertEquals("a direct whole-code pick adds one ranking point",
-                1, preferences.selectionScore("54244", "鸡翅"));
+        assertEquals("one direct selection must not change candidate ranking",
+                0f, preferences.selectionScore("54244", "鸡翅"), 0f);
         assertEquals("manual syllable learning must not leak into direct ranking",
-                0, preferences.selectionScore("54244", "屐齿"));
+                0f, preferences.selectionScore("54244", "屐齿"), 0f);
 
         kernel.onKey(SimeKey.clear());
         for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
-        assertTrue("the latest direct choice should rank first on the next bare T9 input",
+        assertTrue("one selection must leave native candidate order unchanged",
+                candidates().size() >= 2
+                        && "屐齿".equals(candidates().get(0).text)
+                        && "鸡翅".equals(candidates().get(1).text));
+
+        int secondChickenPick = -1;
+        for (int i = 0; i < candidates().size(); i++) {
+            if ("鸡翅".equals(candidates().get(i).text)) secondChickenPick = i;
+        }
+        assertTrue(secondChickenPick >= 0);
+        kernel.onCandidatePick(secondChickenPick);
+        assertTrue("the second direct confirmation should create a bounded preference",
+                preferences.selectionScore("54244", "鸡翅") > 0f);
+
+        kernel.onKey(SimeKey.clear());
+        for (char d : "54244".toCharArray()) kernel.onKey(SimeKey.digit(d));
+        assertTrue("repeated confirmations should gradually promote the selected candidate",
                 candidates().size() >= 2
                         && "鸡翅".equals(candidates().get(0).text)
                         && "屐齿".equals(candidates().get(1).text));
