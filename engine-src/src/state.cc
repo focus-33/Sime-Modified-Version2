@@ -52,7 +52,8 @@ void TopStates::Pop() {
     if (heap_.empty()) {
         return;
     }
-    std::pop_heap(heap_.begin(), heap_.end());
+    std::pop_heap(heap_.begin(), heap_.end(),
+        [](const State& a, const State& b) { return a.beam_score < b.beam_score; });
     heap_.pop_back();
 }
 
