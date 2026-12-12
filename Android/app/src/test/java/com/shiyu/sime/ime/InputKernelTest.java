@@ -1333,11 +1333,9 @@ public class InputKernelTest {
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi"),
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("旧短语", "")));
 
-        assertEquals(1, decoder.userWordTexts.length);
-        assertEquals("屐齿", decoder.userWordTexts[0]);
-        assertEquals("ji'chi", decoder.userWordPieces[0]);
-        assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
-        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
+        // The complete dictionary is stored in Java, but must not be injected
+        // into native decoding while there is no qualifying input.
+        assertEquals(0, decoder.userWordTexts.length);
 
         kernel.setPersonalDictionary(Collections.emptyList());
         assertEquals(0, decoder.userWordTexts.length);
@@ -1391,9 +1389,9 @@ public class InputKernelTest {
         kernel.onEngineReady();
 
         assertEquals(3, decoder.setUserWordsCalls);
-        assertEquals(1, decoder.userWordTexts.length);
-        assertEquals("屐齿", decoder.userWordTexts[0]);
-        assertEquals("ji'chi", decoder.userWordPieces[0]);
+        // Engine initialization must not re-inject every personal entry when
+        // the current composition is empty.
+        assertEquals(0, decoder.userWordTexts.length);
     }
 
     // [PD-V10]
@@ -1435,15 +1433,48 @@ public class InputKernelTest {
         for (char d : "94836872636874".toCharArray()) kernel.onKey(SimeKey.digit(d));
 
         List<DecodeResult> list = candidates();
-        // The engine's complete sentence keeps first place; the personal-dictionary
-        // completion remains available after the engine result and its leading parts.
+        // A partial personal-word match at the end is not eligible until a
+        // left-panel syllable has been explicitly confirmed.
         assertEquals("煮豆燃豆丝", list.get(0).text);
         assertEquals(14, list.get(0).consumed);
         assertEquals("煮豆燃豆", list.get(1).text);
         assertEquals(12, list.get(1).consumed);
         assertEquals("煮豆燃", list.get(2).text);
-        assertEquals("煮豆燃豆萁", list.get(3).text);
-        assertEquals(14, list.get(3).consumed);
+        assertTrue(list.stream().noneMatch(c -> c.text.contains("豆萁")));
+    }
+
+    @Test
+    public void personalDictionaryIsInjectedOnlyForExactInputOrConfirmedSyllable() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertEquals("an unconfirmed prefix must not activate personal words",
+                0, decoder.userWordTexts.length);
+
+        for (char digit : "244".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertEquals(1, decoder.userWordTexts.length);
+        assertEquals("屐齿", decoder.userWordTexts[0]);
+        assertEquals("ji'chi", decoder.userWordPieces[0]);
+        assertEquals(2.0f, decoder.userWordEvidence[0], 0.0f);
+        assertEquals(0.0f, decoder.userWordNegative[0], 0.0f);
+    }
+
+    @Test
+    public void personalDictionaryIsInjectedAfterLeftSyllableConfirmation() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐齿", "jichi")));
+        decoder.putT9PinyinSyllables("54", "ji");
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertEquals(0, decoder.userWordTexts.length);
+        kernel.onPinyinAltPick(0);
+
+        assertEquals(1, decoder.userWordTexts.length);
+        assertEquals("屐齿", decoder.userWordTexts[0]);
+        assertEquals("ji'chi", decoder.userWordPieces[0]);
     }
 
     // [PD-V5]
