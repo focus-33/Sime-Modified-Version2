@@ -48,6 +48,15 @@ public class RepeatedCandidateMemoryTest {
         for (int i = 0; i < 6; i++) advancing.add(new DecodeResult("项" + i, "xiang", 1));
         promotion.applyPromotions("3333", advancing);
         assertEquals("项3", advancing.get(0).text);
+        // Selecting the second candidate moves it to first and displaces the old first.
+        java.util.List<DecodeResult> topPair = new java.util.ArrayList<>();
+        topPair.add(new DecodeResult("原第一", "yuan", 1));
+        topPair.add(new DecodeResult("原第二", "yuan", 1));
+        topPair.add(new DecodeResult("其他", "qi", 1));
+        promotion.recordSelection("6666", "原第二", 1);
+        promotion.applyPromotions("6666", topPair);
+        assertEquals("原第二", topPair.get(0).text);
+        assertEquals("原第一", topPair.get(1).text);
         RepeatedCandidateMemory restoredPromotion = new RepeatedCandidateMemory(promotionFile);
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
