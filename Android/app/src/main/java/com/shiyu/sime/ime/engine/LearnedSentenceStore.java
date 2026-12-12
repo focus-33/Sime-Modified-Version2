@@ -45,15 +45,17 @@ public final class LearnedSentenceStore {
         public final String text;
         public final int uses;
         public final long updatedAt;
+        public final boolean topPriority;
 
         Entry(String layout, String code, String pinyin, String text,
-              int uses, long updatedAt) {
+              int uses, long updatedAt, boolean topPriority) {
             this.layout = layout;
             this.code = code;
             this.pinyin = pinyin;
             this.text = text;
             this.uses = uses;
             this.updatedAt = updatedAt;
+            this.topPriority = topPriority;
         }
     }
 
@@ -126,7 +128,7 @@ public final class LearnedSentenceStore {
                 importedUses, updatedAt, old.uses, old.updatedAt,
                 System.currentTimeMillis()) >= 0) return;
         entries.put(k, new Entry(layout, normalizedCode, normalizedPinyin,
-                text, importedUses, updatedAt));
+                text, importedUses, updatedAt, old != null && old.topPriority));
         persistImportedMutation();
     }
 
@@ -192,12 +194,15 @@ public final class LearnedSentenceStore {
         List<Entry> indexed = entriesByLayoutCode.get(indexKey(layout, normalizedCode));
         if (indexed != null) {
             for (Entry e : indexed) {
-                if (e.uses >= MIN_EXACT_USES) found.add(e);
+                if (e.topPriority || e.uses >= MIN_EXACT_USES) found.add(e);
             }
         }
         final long now = System.currentTimeMillis();
-        found.sort((a, b) -> LearningWeight.compareDescending(
-                a.uses, a.updatedAt, b.uses, b.updatedAt, now));
+        found.sort((a, b) -> {
+            if (a.topPriority != b.topPriority) return a.topPriority ? -1 : 1;
+            return LearningWeight.compareDescending(
+                    a.uses, a.updatedAt, b.uses, b.updatedAt, now);
+        });
         if (found.size() > MAX_MATCHES) {
             return new ArrayList<>(found.subList(0, MAX_MATCHES));
         }
@@ -308,6 +313,16 @@ public final class LearnedSentenceStore {
     /** Record one completed, explicitly selected sentence. */
     public synchronized void learn(String layout, String code,
                                    String pinyin, String text) {
+        learn(layout, code, pinyin, text, false);
+    }
+
+    public synchronized void learnCompletedSentence(String layout, String code,
+                                                     String pinyin, String text) {
+        learn(layout, code, pinyin, text, true);
+    }
+
+    private synchronized void learn(String layout, String code, String pinyin,
+                                    String text, boolean topPriority) {
         if (empty(layout) || empty(code) || empty(pinyin) || empty(text)) return;
         String normalizedCode = code.replace("'", "").toLowerCase();
         String normalizedPinyin = normalizePinyin(pinyin);
@@ -317,7 +332,8 @@ public final class LearnedSentenceStore {
         Entry old = entries.get(key);
         int uses = old == null ? 1 : old.uses + 1;
         entries.put(key, new Entry(layout, normalizedCode, normalizedPinyin,
-                text, uses, System.currentTimeMillis()));
+                text, uses, System.currentTimeMillis(),
+                topPriority || (old != null && old.topPriority)));
         LearningDiagnostics.record("java_sentence_learned");
         trim();
         rebuildIndexes();
@@ -367,7 +383,7 @@ public final class LearnedSentenceStore {
             String line;
             while ((line = r.readLine()) != null) {
                 String[] p = line.split("\\t", -1);
-                if (p.length != 6 || !p[0].equals("S")) continue;
+                if ((p.length != 6 && p.length != 7) || !p[0].equals("S")) continue;
                 try {
                     String layout = dec(p[1]);
                     String code = dec(p[2]);
@@ -376,7 +392,8 @@ public final class LearnedSentenceStore {
                     int uses = Math.max(1, Integer.parseInt(p[5].split(",", -1)[0]));
                     long updated = p[5].contains(",")
                             ? Long.parseLong(p[5].substring(p[5].indexOf(',') + 1)) : 0L;
-                    Entry e = new Entry(layout, code, pinyin, text, uses, updated);
+                    boolean topPriority = p.length >= 7 && "1".equals(p[6]);
+                    Entry e = new Entry(layout, code, pinyin, text, uses, updated, topPriority);
                     entries.put(key(layout, code, pinyin, text), e);
                 } catch (RuntimeException ignored) {
                     // Skip a malformed record without losing the remaining file.
@@ -425,7 +442,8 @@ public final class LearnedSentenceStore {
         for (Entry e : entries.values()) {
             data.append("S\t").append(enc(e.layout)).append("\t").append(enc(e.code))
                     .append("\t").append(enc(e.pinyin)).append("\t").append(enc(e.text))
-                    .append("\t").append(e.uses).append(",").append(e.updatedAt).append('\n');
+                    .append("\t").append(e.uses).append(",").append(e.updatedAt)
+                    .append("\t").append(e.topPriority ? "1" : "0").append('\n');
         }
         if (LearningFileIO.writeAtomically(file, data.toString())) {
             LearningDiagnostics.record("java_sentence_save_success");
