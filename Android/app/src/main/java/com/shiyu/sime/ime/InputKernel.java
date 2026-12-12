@@ -539,7 +539,6 @@ public class InputKernel {
         ordered.addAll(singleCharacters);
         ordered.addAll(continuations);
         list = ordered;
-        return list;
         // Once the user has explicitly confirmed a syllable, an empty
         // validated result is meaningful: do not fall back to ordinary decoder
         // candidates that may have re-segmented that confirmed syllable.
