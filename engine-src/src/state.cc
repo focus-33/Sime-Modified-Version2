@@ -70,12 +70,16 @@ std::vector<State> NetStates::GetStates() const {
 
 void NetStates::Insert(const State& state) {
 #ifdef __ANDROID__
-    // Narrow diagnostic for the "万径" edge in the long T9 regression case.
-    const bool trace_wan_jing =
-        state.now == 7 && state.backtrace_token == 66902
-        && state.backtrace_state != nullptr
-        && state.backtrace_state->now == 3
-        && state.backtrace_state->backtrace_token == 130576;
+    // Track the target "万径" state throughout subsequent inserts, not only
+    // during its own insertion. It may later be replaced by the local bucket
+    // TopStates heap or removed by the global beam.
+    const auto is_target_wan_jing = [](const State& candidate) {
+        return candidate.now == 7 && candidate.backtrace_token == 66902
+            && candidate.backtrace_state != nullptr
+            && candidate.backtrace_state->now == 3
+            && candidate.backtrace_state->backtrace_token == 130576;
+    };
+    const bool trace_wan_jing = is_target_wan_jing(state);
     const std::size_t trace_state_size_before = state_size_;
     std::size_t trace_bucket_size_before = 0;
     float_t trace_bucket_worst_before = 0.0;
@@ -95,6 +99,17 @@ void NetStates::Insert(const State& state) {
     }
 #endif
 
+    bool trace_target_was_in_bucket = false;
+#ifdef __ANDROID__
+    if (it != pos_map_.end()) {
+        for (const auto& existing : it->second) {
+            if (is_target_wan_jing(existing)) {
+                trace_target_was_in_bucket = true;
+                break;
+            }
+        }
+    }
+#endif
     bool state_count_increased = false;
     if (it == pos_map_.end()) {
         auto [emp_it, ok] = pos_map_.emplace(state.pos, TopStates(max_top_));
@@ -130,13 +145,23 @@ void NetStates::Insert(const State& state) {
     while (state_size_ > max_states_ && !top_score_.empty()) {
         TopStates* worst = top_score_.front().second;
 #ifdef __ANDROID__
-        if (trace_wan_jing) {
+        {
             const State& popped = worst->Top();
-            ++trace_global_evictions;
-            if (popped.now == state.now
-                    && popped.backtrace_state == state.backtrace_state
-                    && popped.backtrace_token == state.backtrace_token) {
-                trace_candidate_evicted = true;
+            if (is_target_wan_jing(popped)) {
+                __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                    "wan_jing_evicted stage=global incoming_now=%zu incoming_token=%u "
+                    "incoming_score=%.5f evicted_score=%.5f state_count=%zu max_states=%zu",
+                    state.now, static_cast<unsigned>(state.backtrace_token),
+                    static_cast<double>(state.score),
+                    static_cast<double>(popped.score), state_size_, max_states_);
+            }
+            if (trace_wan_jing) {
+                ++trace_global_evictions;
+                if (popped.now == state.now
+                        && popped.backtrace_state == state.backtrace_state
+                        && popped.backtrace_token == state.backtrace_token) {
+                    trace_candidate_evicted = true;
+                }
             }
         }
 #endif
@@ -152,6 +177,27 @@ void NetStates::Insert(const State& state) {
         --state_size_;
     }
 #ifdef __ANDROID__
+    {
+        bool target_present_in_bucket = false;
+        const auto target_bucket_after = pos_map_.find(state.pos);
+        if (target_bucket_after != pos_map_.end()) {
+            for (const auto& retained : target_bucket_after->second) {
+                if (is_target_wan_jing(retained)) {
+                    target_present_in_bucket = true;
+                    break;
+                }
+            }
+        }
+        if (trace_target_was_in_bucket && !target_present_in_bucket) {
+            __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
+                "wan_jing_evicted stage=local_bucket incoming_now=%zu incoming_token=%u "
+                "incoming_score=%.5f bucket_size=%zu max_top=%zu",
+                state.now, static_cast<unsigned>(state.backtrace_token),
+                static_cast<double>(state.score),
+                target_bucket_after == pos_map_.end() ? 0 : target_bucket_after->second.Size(),
+                max_top_);
+        }
+    }
     if (trace_wan_jing) {
         bool present = false;
         const auto target_bucket = pos_map_.find(state.pos);
