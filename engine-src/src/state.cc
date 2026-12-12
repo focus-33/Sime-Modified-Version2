@@ -74,8 +74,10 @@ bool TopStates::Remove(const State* state) {
 
 NetStates::NetStates() = default;
 
-bool NetStates::NearGlobalCutoff(float_t score, float_t margin) const {
-    return !top_score_.empty() && score >= top_score_.front().first - margin;
+bool NetStates::GetGlobalCutoff(float_t& score) const {
+    if (top_score_.empty()) return false;
+    score = top_score_.front().first;
+    return true;
 }
 
 void NetStates::Clear() {

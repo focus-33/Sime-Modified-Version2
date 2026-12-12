@@ -76,7 +76,7 @@ public:
     void SetPreserveColumns(bool preserve) { preserve_columns_ = preserve; }
     void Clear();
     void Insert(const State& state);
-    bool NearGlobalCutoff(float_t score, float_t margin) const;
+    bool GetGlobalCutoff(float_t& score) const;
 
     std::vector<State> GetStates() const;
 
