@@ -15,8 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Persistent per-T9-code candidate ordering. Every explicit selection moves
- * the chosen candidate up exactly one visible position.
+ * Persistent per-T9-code candidate ordering. Positions two through four move
+ * up one place per selection; the first selection from position five or later
+ * jumps to position five and is not automatically promoted again.
  */
 public final class RepeatedCandidateMemory {
     private static final class Entry {
@@ -46,9 +47,9 @@ public final class RepeatedCandidateMemory {
     }
 
     /**
-     * Candidates selected at position five or later jump directly to first place
-     * on their first selection. Later selections do not automatically promote them
-     * again; candidates in positions two through four move up one position per pick.
+     * Candidates selected at position five or later jump to position five on their
+     * first selection. Later selections do not automatically promote them again;
+     * candidates in positions two through four move up one position per pick.
      * All automatic ordering is persisted.
      */
     public synchronized boolean recordSelection(String code, String text) {
@@ -65,12 +66,12 @@ public final class RepeatedCandidateMemory {
         long promotedAt = old == null ? 0L : old.promotedAt;
         int promotionRank = old == null ? -1 : old.promotionRank;
         // originalRank is zero-based: index 4 is the fifth visible candidate.
-        // A tail candidate jumps to first place only once. Its persisted promotionRank
-        // marks that automatic jump, so later picks cannot move it from fifth to fourth
-        // (or otherwise advance it again); manual CandidateTuning rules remain separate.
+        // A tail candidate jumps to fifth place only once. Its persisted promotionRank
+        // marks that automatic jump, so later picks cannot move it from fifth to fourth;
+        // manual CandidateTuning rules remain separate and are applied afterwards.
         int targetRank = -1;
         if (originalRank >= 4) {
-            if (old == null || old.promotionRank < 0) targetRank = 0;
+            if (old == null || old.promotionRank < 0) targetRank = 4;
         } else if (originalRank > 0) {
             // Positions two through four retain the one-position-per-pick rule.
             targetRank = originalRank - 1;
