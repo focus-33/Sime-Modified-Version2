@@ -149,9 +149,10 @@ private:
     static constexpr std::size_t NodeSize = 60;
     static constexpr std::size_t BeamSize = 20;
     // T9 has substantially more pronunciation paths than direct pinyin.
-    // Keep a slightly wider per-LM-state beam to reduce early loss of valid
-    // long-word paths without increasing the global NetStates cap.
+    // Keep a wider per-LM-state beam and a modestly wider global state beam
+    // to reduce early loss of valid long-sentence paths.
     static constexpr std::size_t T9BeamSize = 24;
+    static constexpr std::size_t T9GlobalBeamSize = 64;
     static constexpr float_t DistancePenalty = 1.8;
     // Flat per-edge penalty for expansion edges (abbreviations / tail
     // completions). A single value — not multiplied by syllable mismatch
