@@ -77,6 +77,17 @@ public class LearnedSentenceStoreTest {
                 .anyMatch(e -> "原因".equals(e.text)));
     }
 
+    @Test public void oneConfirmationIsEnoughForPrefixAndSuffixRecall() {
+        LearnedSentenceStore store = new LearnedSentenceStore(
+                new File(temp.getRoot(), "one_use_partial_recall.txt"));
+        store.learn("T9", "244", "chi", "齿");
+
+        assertEquals(1, store.findPrefixes("T9", "24455", 1, 3).size());
+        assertEquals("齿", store.findPrefixes("T9", "24455", 1, 3).get(0).text);
+        assertEquals(1, store.findSuffixes("T9", "55244", 1, 3).size());
+        assertEquals("齿", store.findSuffixes("T9", "55244", 1, 3).get(0).text);
+    }
+
     @Test public void findsOnlyLearnedCodesContainedInLongerInput() {
         LearnedSentenceStore store = new LearnedSentenceStore(
                 new File(temp.getRoot(), "contained_codes.txt"));
