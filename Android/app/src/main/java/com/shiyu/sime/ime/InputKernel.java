@@ -396,7 +396,7 @@ public class InputKernel {
             // findByPinyin(compact) is exact and cannot find "ji'chi" while only "ji" is fixed.
             String originalCode = LearnedSentenceStore.originalInputCode(state);
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
-                if (!learnedLayoutId().equals(e.layout) || e.uses < 1
+                if (!learnedLayoutId().equals(e.layout) || e.uses < 2
                         || !originalCode.equals(e.code) || e.text == null
                         || e.text.isEmpty() || e.pinyin == null
                         || (tuning != null && tuning.isBlocked(e.text))) continue;
@@ -2139,7 +2139,7 @@ public class InputKernel {
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
             // Only entries whose reading agrees with syllables already fixed are used.
             for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
-                    layoutId, typedCode.toLowerCase(), 1, 3)) {
+                    layoutId, typedCode.toLowerCase(), 2, 3)) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 // [PD-V30] a single remembered character (e.g. a trained "字") must not jump in
                 // behind the best sentence of every input that merely starts with its keys
