@@ -15,7 +15,6 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <limits>
 #include <sstream>
 #include <system_error>
 #include <unordered_map>
@@ -1628,40 +1627,6 @@ State Sime::InitialState(const std::vector<TokenID>& context) const {
 
 void Sime::Process(std::vector<Node>& net,
                    bool contextual_t9_pruning) const {
-    // One-edge A* lookahead for T9 pruning. This estimate affects only
-    // partial-path survival; completed candidates retain their original score.
-    auto set_beam_score = [&](State& candidate) {
-        candidate.beam_score = candidate.score;
-        if (!contextual_t9_pruning || candidate.now >= net.size() - 1) {
-            return;
-        }
-        const auto& outgoing = net[candidate.now].es;
-        float_t best_continuation =
-            std::numeric_limits<float_t>::infinity();
-        for (const auto& edge : outgoing) {
-            if (edge.end <= candidate.now) continue;
-            float_t continuation = edge.penalty;
-            if (edge.user < 0) {
-                Scorer::Pos next_pos{};
-                const float_t step =
-                    scorer_.ScoreMove(candidate.pos, edge.id, next_pos);
-                scorer_.Back(next_pos);
-                continuation += step;
-                if (user_sentence_enabled_) {
-                    continuation += user_sentence_.CostAdjustment(
-                        candidate.backtrace_token, edge.id, step);
-                }
-            }
-            if (continuation < best_continuation) {
-                best_continuation = continuation;
-            }
-        }
-        candidate.beam_score =
-            std::isfinite(best_continuation)
-                ? candidate.score + best_continuation
-                : std::numeric_limits<float_t>::infinity();
-    };
-
 #ifdef __ANDROID__
     auto trace_state_text = [&](const State& state) {
         std::vector<Link> path;
@@ -1729,7 +1694,6 @@ void Sime::Process(std::vector<Node>& net,
                 if (word.user >= 0) {  // [PD-V31] never competes for the per-span NodeSize slots
                     State next(value.score + word.penalty, word.end, value.pos, &value,
                                NotToken, word.pieces, word.user);
-                    set_beam_score(next);
                     net[word.end].states.Insert(next);
                     continue;
                 }
@@ -1746,10 +1710,8 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 const float_t next_cost =
                     value.score + step + word.penalty + user_adjust;
-                State next(next_cost, word.end, cur_pos, &value,
-                           word.id, word.pieces);
-                set_beam_score(next);
-                by_span[word.end - col].push_back(std::move(next));
+                by_span[word.end - col].emplace_back(
+                    next_cost, word.end, cur_pos, &value, word.id, word.pieces);
             }
 
 #ifdef __ANDROID__
@@ -1772,23 +1734,13 @@ void Sime::Process(std::vector<Node>& net,
                 }
                 if (trace_jing_found) {
                     const auto& candidates = by_span[trace_jing_span];
-                    const auto target_candidate = std::find_if(
-                        candidates.begin(), candidates.end(),
-                        [](const State& s) { return s.backtrace_token == 66902; });
-                    const float_t target_beam_score =
-                        target_candidate == candidates.end()
-                            ? trace_jing_cost : target_candidate->beam_score;
                     trace_jing_rank = static_cast<std::size_t>(std::count_if(
                         candidates.begin(), candidates.end(),
-                        [&](const State& s) {
-                            return s.beam_score < target_beam_score;
-                        }));
+                        [&](const State& s) { return s.score < trace_jing_cost; }));
                     __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
-                        "wan_jing_before span=%zu candidates=%zu target_cost=%.5f "
-                        "target_beam_score=%.5f lookahead_rank=%zu NodeSize=%zu",
+                        "wan_jing_before span=%zu candidates=%zu target_cost=%.5f rank=%zu NodeSize=%zu",
                         trace_jing_span, candidates.size(),
-                        static_cast<double>(trace_jing_cost),
-                        static_cast<double>(target_beam_score), trace_jing_rank,
+                        static_cast<double>(trace_jing_cost), trace_jing_rank,
                         static_cast<std::size_t>(NodeSize));
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, "SimeBeamTrace",
