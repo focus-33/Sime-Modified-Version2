@@ -1552,6 +1552,27 @@ public class InputKernelTest {
     }
 
     @Test
+    public void tappedSingleSyllableCharactersAreRankedByNativeWordFrequency() {
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setPersonalDictionary(Collections.singletonList(
+                new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("屐", "ji")));
+        decoder.putT9PinyinSyllables("54", "ji");
+        decoder.putNumSentence("ji", "",
+                new DecodeResult("几", "ji", 2, new int[] {1}, 1.0f),
+                new DecodeResult("屐", "ji", 2, new int[] {2}, 3.0f),
+                new DecodeResult("机", "ji", 2, new int[] {3}, 2.0f));
+
+        for (char digit : "54".toCharArray()) kernel.onKey(SimeKey.digit(digit));
+        assertFalse(pinyinAlts().isEmpty());
+        kernel.onPinyinAltPick(0);
+
+        List<DecodeResult> result = candidates();
+        assertEquals("屐", result.get(0).text);
+        assertEquals("机", result.get(1).text);
+        assertEquals("几", result.get(2).text);
+    }
+
+    @Test
     public void personalDictionaryPhraseIsFirstCandidateOnFullKeyboard() {
         kernel.setPersonalDictionary(Collections.singletonList(
                 new com.shiyu.sime.ime.data.QuickPhraseStore.Entry("人工智能", "ren gong zhi neng")));

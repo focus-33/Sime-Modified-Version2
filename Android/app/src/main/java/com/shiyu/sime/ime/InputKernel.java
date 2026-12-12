@@ -448,18 +448,21 @@ public class InputKernel {
             // every resulting syllable must be a native dictionary word, and the
             // complete reading must be one native dictionary token. This prevents
             // arbitrary character/word synthesis from otherwise legal syllables.
-            if (count == decodedSyllables.length && r.consumed == joined.length()
-                    && isNativeDictionaryToken(r)
-                    && matchesManualReading(run, decodedSyllables)) {
-                if (seenTexts.add(r.text)) {
-                    words.add(new DecodeResult(r.text, r.units, consumedRun, r.tokenIds,
-                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
-                }
-            } else if (count == 1 && r.consumed == run[0].length()
+            // A one-character result always belongs to the frequency-ranked character
+            // section, including when only one syllable has been confirmed. Keep its
+            // native unigram score even when a learned/personal entry already added it.
+            if (count == 1 && r.consumed == run[0].length()
                     && isNativeDictionaryToken(r)
                     && matchesManualReading(new String[] {run[0]}, decodedSyllables)) {
                 if (seenTexts.add(r.text)) {
                     chars.add(new DecodeResult(r.text, r.units, consumedFirst, r.tokenIds,
+                            r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
+                }
+            } else if (count == decodedSyllables.length && r.consumed == joined.length()
+                    && isNativeDictionaryToken(r)
+                    && matchesManualReading(run, decodedSyllables)) {
+                if (seenTexts.add(r.text)) {
+                    words.add(new DecodeResult(r.text, r.units, consumedRun, r.tokenIds,
                             r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
                 }
             }
@@ -503,10 +506,51 @@ public class InputKernel {
                 }
             }
         }
-        list.addAll(wholeSentences);
-        list.addAll(words);
-        list.addAll(chars);
-        list.addAll(continuations);
+        // Keep multi-character memory entries in their existing priority order,
+        // but merge all single-character entries into one section ranked by the
+        // native unigram score. This prevents a personal/learned single character
+        // from jumping ahead of more frequent dictionary characters.
+        List<DecodeResult> ordered = new ArrayList<>(list.size() + wholeSentences.size()
+                + words.size() + chars.size() + continuations.size());
+        List<DecodeResult> singleCharacters = new ArrayList<>();
+        for (DecodeResult candidate : list) {
+            if (candidate.text != null
+                    && candidate.text.codePointCount(0, candidate.text.length()) == 1) {
+                singleCharacters.add(candidate);
+            } else {
+                ordered.add(candidate);
+            }
+        }
+        ordered.addAll(wholeSentences);
+        ordered.addAll(words);
+        singleCharacters.addAll(chars);
+        final Map<String, Float> nativeCharacterScores = new java.util.HashMap<>();
+        for (DecodeResult candidate : chars) {
+            nativeCharacterScores.put(candidate.text, candidate.score);
+        }
+        // Native results may have been de-duplicated against a memory candidate;
+        // recover their score from the original decode result list.
+        for (DecodeResult candidate : decoder.decodeNumSentence(joined, "", 0)) {
+            if (candidate == null || candidate.text == null
+                    || candidate.text.codePointCount(0, candidate.text.length()) != 1
+                    || candidate.consumed != run[0].length()
+                    || !isNativeDictionaryToken(candidate)) continue;
+            Float previous = nativeCharacterScores.get(candidate.text);
+            if (previous == null || candidate.score > previous) {
+                nativeCharacterScores.put(candidate.text, candidate.score);
+            }
+        }
+        Collections.sort(singleCharacters, (left, right) -> {
+            float leftScore = nativeCharacterScores.containsKey(left.text)
+                    ? nativeCharacterScores.get(left.text) : Float.NEGATIVE_INFINITY;
+            float rightScore = nativeCharacterScores.containsKey(right.text)
+                    ? nativeCharacterScores.get(right.text) : Float.NEGATIVE_INFINITY;
+            return Float.compare(rightScore, leftScore);
+        });
+        ordered.addAll(singleCharacters);
+        ordered.addAll(continuations);
+        list = ordered;
+        return list;
         // Once the user has explicitly confirmed a syllable, an empty
         // validated result is meaningful: do not fall back to ordinary decoder
         // candidates that may have re-segmented that confirmed syllable.
