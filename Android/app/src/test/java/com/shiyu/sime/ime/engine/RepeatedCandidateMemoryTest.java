@@ -37,9 +37,12 @@ public class RepeatedCandidateMemoryTest {
         assertEquals(1, restored.selectionScore("54244", "疾驰"));
         assertNull(restored.lastSelected("544"));
 
-        restored.removeInvolving("鸡翅");
+        restored.recordSelection("74244", "鸡翅");
+        restored.removeInvolving("54244", "鸡翅");
         assertNull(restored.lastSelected("54244"));
         assertEquals(0, restored.selectionScore("54244", "鸡翅"));
+        assertEquals("鸡翅", restored.lastSelected("74244"));
+        assertEquals(1, restored.selectionScore("74244", "鸡翅"));
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
