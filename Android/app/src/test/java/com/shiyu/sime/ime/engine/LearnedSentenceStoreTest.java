@@ -45,9 +45,13 @@ public class LearnedSentenceStoreTest {
     }
 
 
-    @Test public void oneSelectionIsImmediatelyReturnedForExactCodeAndPinyin() {
+    @Test public void learnedPhraseRequiresTwoConfirmationsForExactCodeAndPinyin() {
         LearnedSentenceStore store = new LearnedSentenceStore(
                 new File(temp.getRoot(), "learned_sentences.txt"));
+        store.learn("T9", "98269464", "yuan'yin", "原因");
+        assertEquals(0, store.find("T9", "98269464").size());
+        assertEquals(0, store.findByPinyin("T9", "yuanyin").size());
+
         store.learn("T9", "98269464", "yuan'yin", "原因");
         assertEquals(1, store.find("T9", "98269464").size());
         assertEquals(1, store.findByPinyin("T9", "yuanyin").size());
