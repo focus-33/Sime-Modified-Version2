@@ -572,7 +572,7 @@ public class InputKernel {
         }
         if (!privateField && learnedSentenceStore != null) {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
-                    learnedLayoutId(), digits, 1, 3)) {
+                    learnedLayoutId(), digits, 2, 3)) {
                 if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
                 words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code, false));
             }
@@ -2642,7 +2642,7 @@ public class InputKernel {
                     || fullCode.length() != typedCode.length()) continue;
 
             for (LearnedSentenceStore.Entry entry : entries) {
-                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 1
+                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 2
                         || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.code == null) continue;
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
