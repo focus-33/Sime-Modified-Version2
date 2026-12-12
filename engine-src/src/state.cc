@@ -111,8 +111,11 @@ void NetStates::Insert(const State& state) {
         inserted = bucket.Push(state);
         state_count_increased =
             inserted && bucket.Size() > bucket_size_before;
-        if (bucket.heap_idx < top_score_.size() &&
+        if (inserted && bucket.heap_idx < top_score_.size() &&
             top_score_[bucket.heap_idx].second == &bucket) {
+            // The bucket's worst score may change after an insertion or
+            // replacement. Refresh the cached key before restoring the heap.
+            top_score_[bucket.heap_idx].first = bucket.Top().score;
             AdjustDown(bucket.heap_idx);
         }
     }
