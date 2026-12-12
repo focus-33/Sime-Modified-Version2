@@ -2411,19 +2411,20 @@ public class InputKernel {
             }
             out = corrected;
         }
-        // Each explicit direct T9 selection moves that candidate up one visible rank.
-        // The target rank is persisted; native candidate scores are otherwise untouched.
-        if (!privateField && chineseLayout == ChineseLayout.T9
-                && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
-            repeatedCandidateMemory.applyPromotions(typedCode, out);
-        }
         // A completed multi-selection sentence is recalled at rank one after one explicit
-        // completion. Manual CandidateTuning still runs afterwards and can override it.
+        // completion. Apply it before direct T9 promotions so a later explicit whole-code
+        // choice can still advance its candidate above the learned fallback.
         for (DecodeResult learned : topLearnedSentences) {
             for (int i = out.size() - 1; i >= 0; i--) {
                 if (candidateKey(out.get(i)).equals(candidateKey(learned))) out.remove(i);
             }
             out.add(0, learned);
+        }
+        // Each explicit direct T9 selection moves that candidate up one visible rank.
+        // The target rank is persisted; native candidate scores are otherwise untouched.
+        if (!privateField && chineseLayout == ChineseLayout.T9
+                && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
+            repeatedCandidateMemory.applyPromotions(typedCode, out);
         }
         // Explicit user ordering rules take precedence over learned score adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
