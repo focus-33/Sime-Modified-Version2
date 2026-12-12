@@ -59,10 +59,15 @@ public final class RepeatedCandidateMemory {
         return lastSelected.get(normalizeCode(code));
     }
 
-    /** Accumulated selection bonus; zero means the candidate has never been selected. */
-    public synchronized int selectionScore(String code, String text) {
+    /**
+     * Bounded, time-decaying preference. One explicit selection is evidence
+     * only and must not change candidate order; promotion begins after the
+     * second confirmation, using the shared 180-day decay curve.
+     */
+    public synchronized float selectionScore(String code, String text) {
         Entry e = entries.get(key(normalizeCode(code), text));
-        return e == null ? 0 : e.score;
+        if (e == null || e.score < 2) return 0f;
+        return LearningWeight.boost(e.score, e.updatedAt, System.currentTimeMillis());
     }
 
     /** Remove only the exact T9-code/text preference attached to a deleted entry. */
