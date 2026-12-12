@@ -316,8 +316,9 @@ public class InputKernelTest {
         assertTrue("the committed prefix word must be stored as evidence",
                 store.entries().stream()
                         .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
-        assertTrue("one confirmation must not yet expose the learned phrase",
-                store.find("T9_SIMPLIFIED", "54244").isEmpty());
+        assertEquals("one confirmation should immediately expose the learned phrase",
+                1, store.find("T9_SIMPLIFIED", "54244").size());
+        assertEquals(1, store.find("T9_SIMPLIFIED", "54244").get(0).uses);
         LearnedSentenceStore.Entry learnedPrefix = store.entries().stream()
                 .filter(e -> "屐齿".equals(e.text)).findFirst().orElse(null);
         assertTrue(learnedPrefix != null);
@@ -326,9 +327,10 @@ public class InputKernelTest {
         LearnedSentenceStore reloaded = new LearnedSentenceStore(file);
         assertTrue(reloaded.entries().stream()
                 .anyMatch(e -> "屐齿".equals(e.text) && e.uses == 1));
-        assertTrue(reloaded.find("T9_SIMPLIFIED", "54244").isEmpty());
+        assertEquals(1, reloaded.find("T9_SIMPLIFIED", "54244").size());
+        assertEquals(1, reloaded.find("T9_SIMPLIFIED", "54244").get(0).uses);
 
-        // A second independent selection reaches the two-use threshold.
+        // A second independent selection increments the existing memory record.
         kernel.onKey(SimeKey.clear());
         decoder.putNumSentence("", "54244", r("屐齿", "ji'chi", 6));
         decoder.putNumSentence("ji", "244", r("屐齿", "ji'chi", 6));
