@@ -1019,7 +1019,7 @@ std::vector<DecodeResult> Sime::DecodeNumSentence(
     for (auto& col : net) {
         col.states.SetMaxTop(T9BeamSize);
         col.states.SetMaxStates(T9GlobalBeamSize);
-        col.states.SetPreserveColumns(true);
+        // Disabled: arbitrary bucket erasure can invalidate State backtrace pointers.
     }
     State init = InitialState(context);
     net[0].states.Insert(init);
