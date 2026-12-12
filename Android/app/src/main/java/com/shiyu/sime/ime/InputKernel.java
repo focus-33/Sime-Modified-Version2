@@ -2085,6 +2085,7 @@ public class InputKernel {
 
 
         List<DecodeResult> learnedCandidates = new ArrayList<>();
+        List<DecodeResult> topLearnedSentences = new ArrayList<>();
         // [PD-V15] words learned earlier, matched only at the start of longer input
         List<DecodeResult> learnedPrefixCandidates = new ArrayList<>();
         List<DecodeResult> manualCandidates = new ArrayList<>();
@@ -2135,6 +2136,7 @@ public class InputKernel {
                 DecodeResult learned = new DecodeResult(entry.text, entry.pinyin, consumedInput);
                 String key = candidateKey(learned);
                 if (memoryKeys.add(key)) learnedCandidates.add(learned);
+                if (entry.topPriority) topLearnedSentences.add(learned);
             }
             // [PD-V12] Words/phrases the user has confirmed at least twice are offered again at
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
@@ -2414,6 +2416,14 @@ public class InputKernel {
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
             repeatedCandidateMemory.applyPromotions(typedCode, out);
+        }
+        // A completed multi-selection sentence is recalled at rank one after one explicit
+        // completion. Manual CandidateTuning still runs afterwards and can override it.
+        for (DecodeResult learned : topLearnedSentences) {
+            for (int i = out.size() - 1; i >= 0; i--) {
+                if (candidateKey(out.get(i)).equals(candidateKey(learned))) out.remove(i);
+            }
+            out.add(0, learned);
         }
         // Explicit user ordering rules take precedence over learned score adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
@@ -3386,7 +3396,7 @@ public class InputKernel {
         String code = LearnedSentenceStore.originalInputCode(state);
         String pinyin = LearnedSentenceStore.selectedPinyin(state);
         if (code.isEmpty() || pinyin.length() == 0 || text == null || text.isEmpty()) return;
-        learnedSentenceStore.learn(learnedLayoutId(), code, pinyin, text);
+        learnedSentenceStore.learnCompletedSentence(learnedLayoutId(), code, pinyin, text);
         // Manually syllable-confirmed phrases are recalled through the learned
         // sentence store. They must not become permanent whole-code selections:
         // that ranking lane is reserved for direct, unsegmented T9 choices.
