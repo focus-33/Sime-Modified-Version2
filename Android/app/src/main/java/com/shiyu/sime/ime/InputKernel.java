@@ -681,7 +681,8 @@ public class InputKernel {
                         }
                     }
                     if (old != null && !retained)
-                        repeatedCandidateMemory.removeInvolving(old.text);
+                        repeatedCandidateMemory.removeInvolving(
+                                encodeT9(old.pinyin), old.text);
                 }
             }
             personalDictionary = copy;
