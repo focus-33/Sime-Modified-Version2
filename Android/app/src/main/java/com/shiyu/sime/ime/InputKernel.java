@@ -688,15 +688,68 @@ public class InputKernel {
         });
     }
 
-    /** Push the complete personal-dictionary snapshot to the native decoder. */
-    private void pushPersonalDictionaryToDecoder() {
-        List<String> texts = new ArrayList<>();
-        List<String> pieces = new ArrayList<>();
+    /**
+     * Select only personal words authorized by the current input state:
+     * an exact full-input match, or a prefix matching syllables explicitly
+     * confirmed in the left syllable strip. Unconfirmed prefixes must not
+     * enter the native lattice.
+     */
+    private List<QuickPhraseStore.Entry> activePersonalDictionaryEntries() {
+        if (privateField || personalDictionary.isEmpty()) return Collections.emptyList();
+
+        int selected = Math.min(state.selectedLength(), state.buffer.length());
+        int lettersEnd = Math.max(selected, Math.min(state.lettersEnd, state.buffer.length()));
+        String typedLetters = state.buffer.substring(selected, lettersEnd).replace("'", "");
+        String typedDigits = state.buffer.substring(lettersEnd).replace("'", "");
+        String typedCode = chineseLayout == ChineseLayout.T9
+                ? encodeT9(typedLetters) + typedDigits
+                : typedLetters + typedDigits;
+
+        List<QuickPhraseStore.Entry> active = new ArrayList<>();
+        java.util.HashSet<String> activeKeys = new java.util.HashSet<>();
         for (QuickPhraseStore.Entry entry : personalDictionary) {
             if (entry == null || entry.text == null || entry.text.isEmpty()
-                    || entry.pinyin == null || entry.pinyin.isEmpty()) {
-                continue;
+                    || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+            String code = chineseLayout == ChineseLayout.T9
+                    ? encodeT9(entry.pinyin)
+                    : segmentPersonalPinyin(entry.pinyin).replace("'", "");
+            if (!typedCode.isEmpty() && code.equalsIgnoreCase(typedCode)) {
+                String key = entry.text + "\u0000" + entry.pinyin;
+                if (activeKeys.add(key)) active.add(entry);
             }
+        }
+
+        String start = state.buffer.substring(selected, lettersEnd);
+        while (start.startsWith("'")) start = start.substring(1);
+        String[] fixed = splitConfirmedPinyin(start);
+        if (fixed.length == 0) return active;
+        boolean[] manual = manualSyllableFlags(fixed.length);
+        int confirmed = 0;
+        while (confirmed < fixed.length && manual[confirmed]) confirmed++;
+        if (confirmed == 0) return active;
+
+        String[] prefix = new String[confirmed];
+        for (int i = 0; i < confirmed; i++) {
+            prefix[i] = fixed[i].toLowerCase(java.util.Locale.ROOT);
+        }
+        for (QuickPhraseStore.Entry entry : personalDictionary) {
+            if (entry == null || entry.text == null || entry.text.isEmpty()
+                    || entry.pinyin == null || entry.pinyin.isEmpty()) continue;
+            String[] reading = splitConfirmedPinyin(segmentPersonalPinyin(entry.pinyin));
+            if (reading.length < confirmed
+                    || !matchesSyllables(prefix, 0, reading, 0, confirmed)) continue;
+            String key = entry.text + "\u0000" + entry.pinyin;
+            if (activeKeys.add(key)) active.add(entry);
+        }
+        return active;
+    }
+
+    /** Push only the currently authorized personal-dictionary entries to native decoding. */
+    private void pushPersonalDictionaryToDecoder() {
+        List<QuickPhraseStore.Entry> active = activePersonalDictionaryEntries();
+        List<String> texts = new ArrayList<>();
+        List<String> pieces = new ArrayList<>();
+        for (QuickPhraseStore.Entry entry : active) {
             String segmented = segmentPersonalPinyin(entry.pinyin);
             if (segmented.isEmpty()) continue;
             texts.add(entry.text);
@@ -1949,6 +2002,10 @@ public class InputKernel {
 
     /** Synchronous decode on engine thread. */
     private void decode() {
+        // The native decoder retains this snapshot between calls. Refresh it
+        // before every decode (including cache hits and empty/private input) so
+        // stale personal words cannot leak into unrelated compositions.
+        pushPersonalDictionaryToDecoder();
         if (!isChineseLike() || state.buffer.isEmpty()) {
             candidates = Collections.emptyList();
             pinyinAlts = Collections.emptyList();
@@ -2110,12 +2167,16 @@ public class InputKernel {
         // Personal-dictionary words that cover only the beginning of the remaining
         // input (e.g. "ji" -> 屐, "jichi" -> 屐齿 inside a long sentence). Without
         // these the entries were visible only for whole-input matches.
-        if (!typedCode.isEmpty()) {
+        // Partial personal-word matches are permitted only after the user has
+        // explicitly confirmed a left-panel syllable. Exact full-input matches
+        // are handled above and do not need speculative prefix/end anchoring.
+        if (!typedCode.isEmpty() && hasPendingManualPicks()) {
             addPersonalPrefixCandidates(start, typedDigits, sel, personalCandidates, memoryKeys);
         }
-        // [PD-V30] Collect a word anchored at the END of the input. It remains a user-memory
-        // fallback and does not outrank the engine's decoded candidates.
-        if (chineseLayout == ChineseLayout.T9 && start.isEmpty() && !typedDigits.isEmpty()) {
+        // [PD-V30] A personal word anchored at the end is also a partial match;
+        // keep it behind the same explicit-confirmation gate.
+        if (hasPendingManualPicks()
+                && chineseLayout == ChineseLayout.T9 && start.isEmpty() && !typedDigits.isEmpty()) {
             List<DecodeResult> anchored = new ArrayList<>();
             addEndAnchoredWordCandidates(typedDigits, consumedInput, anchored, memoryKeys);
             personalCandidates.addAll(0, anchored);
