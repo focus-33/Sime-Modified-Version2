@@ -2409,31 +2409,11 @@ public class InputKernel {
             }
             out = corrected;
         }
-        // Repeated direct T9 selections add a small, decaying score bonus.
-        // A single selection contributes zero, and the native/user ordering
-        // remains decisive unless the same candidate is confirmed repeatedly.
+        // Each explicit direct T9 selection moves that candidate up one visible rank.
+        // The target rank is persisted; native candidate scores are otherwise untouched.
         if (!privateField && chineseLayout == ChineseLayout.T9
                 && repeatedCandidateMemory != null && !typedCode.isEmpty() && !out.isEmpty()) {
-            final String codeForRanking = typedCode;
-            List<DecodeResult> adjusted = new ArrayList<>(out.size());
-            for (DecodeResult candidate : out) {
-                float boost = repeatedCandidateMemory.selectionScore(
-                        codeForRanking, candidate.text);
-                if (boost > 0f) {
-                    adjusted.add(new DecodeResult(candidate.text, candidate.units,
-                            candidate.consumed, candidate.tokenIds, candidate.score + boost,
-                            candidate.fuzzyMatchCount, candidate.fuzzyPenalty,
-                            candidate.containsPersonalWord));
-                } else {
-                    adjusted.add(candidate);
-                }
-            }
-            Collections.sort(adjusted, (left, right) ->
-                    Float.compare(right.score, left.score));
-            // A first explicit selection of a candidate originally below rank five
-            // places it after the first four; promoted candidates retain FIFO order.
-            repeatedCandidateMemory.applyPromotions(codeForRanking, adjusted);
-            out = adjusted;
+            repeatedCandidateMemory.applyPromotions(typedCode, out);
         }
         // Explicit user ordering rules take precedence over learned score adjustments.
         if (tuning != null) out = new ArrayList<>(tuning.apply(out));
