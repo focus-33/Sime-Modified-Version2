@@ -3363,7 +3363,7 @@ public class InputKernel {
         // top-priority memory as a phrase assembled from multiple selections.
         final boolean completedManualPhrase = chineseLayout == ChineseLayout.T9
                 && hasPendingManualPicks()
-                && candidate.consumed >= state.buffer.length() - state.selectedLength()
+                && candidate.consumed >= state.buffer.length()
                 && savedText.codePointCount(0, savedText.length()) > 1;
         int selectedRank = -1;
         for (int i = 0; i < candidates.size(); i++) {
