@@ -255,6 +255,44 @@ public class InputKernelTest {
     }
 
     @Test
+    public void oneManualSyllablePickMakesCompletedT9PhraseTopPriority() throws Exception {
+        File file = File.createTempFile("sime-t9-manual-complete", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        LearnedSentenceStore store = new LearnedSentenceStore(file);
+        kernel.setChineseLayout(ChineseLayout.T9);
+        kernel.setLearnedSentenceStore(store);
+
+        // "ni" is manually confirmed from the left-side syllable strip;
+        // the remaining "hao" completes the whole phrase with one candidate tap.
+        decoder.putT9PinyinSyllables("6426", "ni");
+        decoder.putNumSentence("ni", "26", r("你好", "ni'hao", 4));
+        kernel.onKey(SimeKey.digit('6'));
+        kernel.onKey(SimeKey.digit('4'));
+        kernel.onKey(SimeKey.digit('2'));
+        kernel.onKey(SimeKey.digit('6'));
+        kernel.onPinyinAltPick(0);
+        assertTrue("the complete phrase should be available after confirming ni",
+                candidates().stream().anyMatch(c -> "你好".equals(c.text)));
+        kernel.onCandidatePick(0);
+
+        LearnedSentenceStore.Entry learned = store.find("T9_SIMPLIFIED", "6426").get(0);
+        assertEquals("你好", learned.text);
+        assertTrue("a complete manually confirmed phrase is top-priority after one tap",
+                learned.topPriority);
+
+        // A later ordinary T9 decode must recall the phrase at rank one.
+        decoder.putNumSentence("", "6426", r("你饿", "ni'e", 4));
+        kernel.onKey(SimeKey.digit('6'));
+        kernel.onKey(SimeKey.digit('4'));
+        kernel.onKey(SimeKey.digit('2'));
+        kernel.onKey(SimeKey.digit('6'));
+        assertEquals("你好", candidates().get(0).text);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    @Test
     public void remembersT9WordSelectedFromManualSyllablesEvenWhenItIsOnlyAPrefix()
             throws Exception {
         File file = File.createTempFile("sime-t9-word-learning", ".txt");
