@@ -117,6 +117,16 @@ public final class TunedDecoder implements Decoder {
 
     private static void logT9Diagnostics(String stage, List<DecodeResult> results) {
         Log.i(T9_DIAG_TAG, stage + " count=" + results.size());
+        for (int i = 0; i < results.size(); i++) {
+            DecodeResult r = results.get(i);
+            if (r != null && "万径人踪灭".equals(r.text)) {
+                Log.i(T9_DIAG_TAG, stage + " TARGET rank=" + (i + 1)
+                        + " units=" + r.units + " consumed=" + r.consumed
+                        + " score=" + r.score + " fuzzy=" + r.fuzzyMatchCount
+                        + " tokens=" + Arrays.toString(r.tokenIds));
+                break;
+            }
+        }
         int count = Math.min(results.size(), 24);
         for (int i = 0; i < count; i++) {
             DecodeResult r = results.get(i);
