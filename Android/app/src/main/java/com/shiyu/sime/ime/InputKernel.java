@@ -2636,7 +2636,7 @@ public class InputKernel {
                     || fullCode.length() != typedCode.length()) continue;
 
             for (LearnedSentenceStore.Entry entry : entries) {
-                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 2
+                if (!learnedLayoutId().equals(entry.layout) || entry.uses < 1
                         || entry.text == null || entry.text.isEmpty()
                         || entry.pinyin == null || entry.code == null) continue;
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
