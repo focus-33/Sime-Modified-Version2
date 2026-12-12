@@ -25,11 +25,13 @@ public final class RepeatedCandidateMemory {
         final String text;
         final int score;
         final long updatedAt;
-        Entry(String code, String text, int score, long updatedAt) {
+        final long promotedAt;
+        Entry(String code, String text, int score, long updatedAt, long promotedAt) {
             this.code = code;
             this.text = text;
             this.score = score;
             this.updatedAt = updatedAt;
+            this.promotedAt = promotedAt;
         }
     }
 
@@ -42,18 +44,83 @@ public final class RepeatedCandidateMemory {
         load();
     }
 
-    /** Every explicit selection adds one point and becomes the current first choice. */
+    /**
+     * Every explicit selection adds evidence. A candidate first selected below
+     * position five is promoted to the end of the top-five group (position five).
+     * Promotion order is persistent and stable; later selections do not jump it
+     * to the front of that group.
+     */
     public synchronized boolean recordSelection(String code, String text) {
+        return recordSelection(code, text, -1);
+    }
+
+    public synchronized boolean recordSelection(String code, String text, int originalRank) {
         String c = normalizeCode(code);
         if (c.isEmpty() || empty(text)) return false;
         String key = key(c, text);
         Entry old = entries.get(key);
         int score = old == null ? 1 : old.score + 1;
-        entries.put(key, new Entry(c, text, score, System.currentTimeMillis()));
+        long now = System.currentTimeMillis();
+        long promotedAt = old == null ? 0L : old.promotedAt;
+        if (originalRank >= 5 && promotedAt == 0L) {
+            promotedAt = Math.max(now, latestPromotionTime(c) + 1L);
+        }
+        entries.put(key, new Entry(c, text, score, now, promotedAt));
         lastSelected.put(c, text);
         trim();
         save();
         return true;
+    }
+
+    private long latestPromotionTime(String code) {
+        long latest = 0L;
+        for (Entry entry : entries.values()) {
+            if (entry.code.equals(code)) latest = Math.max(latest, entry.promotedAt);
+        }
+        return latest;
+    }
+
+    /** Move previously promoted tail candidates behind the first four candidates. */
+    public synchronized void applyPromotions(String code,
+            java.util.List<DecodeResult> candidates) {
+        String c = normalizeCode(code);
+        if (c.isEmpty() || candidates == null || candidates.size() <= 4) return;
+        java.util.List<Entry> promoted = new java.util.ArrayList<>();
+        for (Entry entry : entries.values()) {
+            if (entry.code.equals(c) && entry.promotedAt > 0L) {
+                for (DecodeResult candidate : candidates) {
+                    if (entry.text.equals(candidate.text)) {
+                        promoted.add(entry);
+                        break;
+                    }
+                }
+            }
+        }
+        if (promoted.isEmpty()) return;
+        java.util.Collections.sort(promoted,
+                (a, b) -> Long.compare(a.promotedAt, b.promotedAt));
+        java.util.List<DecodeResult> result = new java.util.ArrayList<>(candidates.size());
+        java.util.List<DecodeResult> tail = new java.util.ArrayList<>();
+        for (DecodeResult candidate : candidates) {
+            boolean isPromoted = false;
+            for (Entry entry : promoted) {
+                if (entry.text.equals(candidate.text)) { isPromoted = true; break; }
+            }
+            if (!isPromoted) tail.add(candidate);
+        }
+        int topCount = Math.min(4, tail.size());
+        result.addAll(tail.subList(0, topCount));
+        for (Entry entry : promoted) {
+            for (DecodeResult candidate : candidates) {
+                if (entry.text.equals(candidate.text) && !result.contains(candidate)) {
+                    result.add(candidate);
+                    break;
+                }
+            }
+        }
+        if (topCount < tail.size()) result.addAll(tail.subList(topCount, tail.size()));
+        candidates.clear();
+        candidates.addAll(result);
     }
 
     public synchronized String lastSelected(String code) {
@@ -68,7 +135,7 @@ public final class RepeatedCandidateMemory {
     public synchronized float selectionScore(String code, String text) {
         Entry e = entries.get(key(normalizeCode(code), text));
         if (e == null || e.score < 2) return 0f;
-        return LearningWeight.boost(e.score, e.updatedAt, System.currentTimeMillis());
+        return LearningWeight.boost(e.score);
     }
 
     /** Remove only the exact T9-code/text preference attached to a deleted entry. */
@@ -109,8 +176,10 @@ public final class RepeatedCandidateMemory {
                         String code = dec(p[1]), text = dec(p[2]);
                         int score = Math.max(1, Integer.parseInt(p[3]));
                         long updated = Long.parseLong(p[4]);
+                        long promotedAt = p.length >= 6 ? Long.parseLong(p[5]) : 0L;
                         if (!code.isEmpty() && !empty(text))
-                            entries.put(key(code, text), new Entry(code, text, score, updated));
+                            entries.put(key(code, text),
+                                    new Entry(code, text, score, updated, promotedAt));
                     } else if (p.length == 3 && ("L".equals(p[0]) || "F".equals(p[0]))) {
                         String code = dec(p[1]), text = dec(p[2]);
                         if (!code.isEmpty() && !empty(text)) lastSelected.put(code, text);
@@ -132,7 +201,7 @@ public final class RepeatedCandidateMemory {
         for (Entry e : entries.values()) {
             data.append("C").append((char) 9).append(enc(e.code)).append((char) 9)
                     .append(enc(e.text)).append((char) 9).append(e.score).append((char) 9)
-                    .append(e.updatedAt).append('\n');
+                    .append(e.updatedAt).append((char) 9).append(e.promotedAt).append('\n');
         }
         for (Map.Entry<String, String> e : lastSelected.entrySet()) {
             data.append("L").append((char) 9).append(enc(e.getKey())).append((char) 9)

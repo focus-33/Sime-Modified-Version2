@@ -2430,6 +2430,9 @@ public class InputKernel {
             }
             Collections.sort(adjusted, (left, right) ->
                     Float.compare(right.score, left.score));
+            // A first explicit selection of a candidate originally below rank five
+            // places it after the first four; promoted candidates retain FIFO order.
+            repeatedCandidateMemory.applyPromotions(codeForRanking, adjusted);
             out = adjusted;
         }
         // Explicit user ordering rules take precedence over learned score adjustments.
@@ -3364,6 +3367,16 @@ public class InputKernel {
         final String savedCode = code;
         final String savedPinyin = pinyin;
         final String savedText = tradTextOf(candidate);
+        int selectedRank = -1;
+        for (int i = 0; i < candidates.size(); i++) {
+            DecodeResult visible = candidates.get(i);
+            if (visible.text.equals(candidate.text)
+                    && visible.consumed == candidate.consumed) {
+                selectedRank = i;
+                break;
+            }
+        }
+        final int savedRank = selectedRank;
         final String layout = learnedLayoutId();
         final boolean directT9Selection = chineseLayout == ChineseLayout.T9
                 && !hasPendingManualPicks() && repeatedCandidateMemory != null;
@@ -3377,7 +3390,7 @@ public class InputKernel {
             // sequence participates in whole-code ranking. A syllable-confirmed
             // choice belongs to pinyin/phrase learning, not this ranking lane.
             if (directT9Selection
-                    && repeatedCandidateMemory.recordSelection(savedCode, savedText)) {
+                    && repeatedCandidateMemory.recordSelection(savedCode, savedText, savedRank)) {
                 LearningDiagnostics.record("candidate_selection_boost_updated");
             }
         });

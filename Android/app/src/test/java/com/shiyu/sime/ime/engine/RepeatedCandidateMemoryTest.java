@@ -12,21 +12,49 @@ public class RepeatedCandidateMemoryTest {
     @Test
     public void oneSelectionHasNoRankingEffectAndRepeatedSelectionsGainDecayingBoost() throws Exception {
         File file = File.createTempFile("sime-repeat-candidate", ".txt");
+        // A single selection below rank five is promoted to the fifth slot.
+        File promotionFile = File.createTempFile("sime-tail-promotion", ".txt");
+        //noinspection ResultOfMethodCallIgnored
+        promotionFile.delete();
+        RepeatedCandidateMemory promotion = new RepeatedCandidateMemory(promotionFile);
+        java.util.List<DecodeResult> ranked = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
+        promotion.recordSelection("2424", "词5", 5);
+        promotion.applyPromotions("2424", ranked);
+        assertEquals("词0", ranked.get(0).text);
+        assertEquals("词1", ranked.get(1).text);
+        assertEquals("词2", ranked.get(2).text);
+        assertEquals("词3", ranked.get(3).text);
+        assertEquals("词5", ranked.get(4).text);
+        promotion.recordSelection("2424", "词6", 6);
+        ranked.clear();
+        for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
+        promotion.applyPromotions("2424", ranked);
+        assertEquals("词5", ranked.get(4).text);
+        assertEquals("词6", ranked.get(5).text);
+        RepeatedCandidateMemory restoredPromotion = new RepeatedCandidateMemory(promotionFile);
+        ranked.clear();
+        for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
+        restoredPromotion.applyPromotions("2424", ranked);
+        assertEquals("词5", ranked.get(4).text);
+        assertEquals("词6", ranked.get(5).text);
+        //noinspection ResultOfMethodCallIgnored
+        promotionFile.delete();
         //noinspection ResultOfMethodCallIgnored
         file.delete();
         RepeatedCandidateMemory memory = new RepeatedCandidateMemory(file);
 
-        assertTrue(memory.recordSelection("54244", "鸡翅"));
+        assertTrue(memory.recordSelection("54244", "鸡翅", 0));
         assertEquals("鸡翅", memory.lastSelected("54244"));
         assertEquals(0f, memory.selectionScore("54244", "鸡翅"), 0f);
 
-        assertTrue(memory.recordSelection("54244", "疾驰"));
+        assertTrue(memory.recordSelection("54244", "疾驰", 1));
         assertEquals("疾驰", memory.lastSelected("54244"));
         assertEquals(0f, memory.selectionScore("54244", "鸡翅"), 0f);
         assertEquals(0f, memory.selectionScore("54244", "疾驰"), 0f);
 
-        memory.recordSelection("54244", "鸡翅");
-        memory.recordSelection("54244", "鸡翅");
+        memory.recordSelection("54244", "鸡翅", 0);
+        memory.recordSelection("54244", "鸡翅", 0);
         assertEquals("鸡翅", memory.lastSelected("54244"));
         assertTrue(memory.selectionScore("54244", "鸡翅") > 0f);
         assertEquals(0f, memory.selectionScore("54244", "疾驰"), 0f);
@@ -37,7 +65,7 @@ public class RepeatedCandidateMemoryTest {
         assertEquals(0f, restored.selectionScore("54244", "疾驰"), 0f);
         assertNull(restored.lastSelected("544"));
 
-        restored.recordSelection("74244", "鸡翅");
+        restored.recordSelection("74244", "鸡翅", 0);
         restored.removeInvolving("54244", "鸡翅");
         assertNull(restored.lastSelected("54244"));
         assertEquals(0f, restored.selectionScore("54244", "鸡翅"), 0f);
