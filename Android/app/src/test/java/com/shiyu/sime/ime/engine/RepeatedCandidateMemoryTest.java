@@ -72,8 +72,8 @@ public class RepeatedCandidateMemoryTest {
         ranked.clear();
         for (int i = 0; i < 7; i++) ranked.add(new DecodeResult("词" + i, "ci", 1));
         restoredPromotion.applyPromotions("2424", ranked);
-        assertEquals("词5", ranked.get(4).text);
-        assertEquals("词6", ranked.get(5).text);
+        assertEquals("词6", ranked.get(0).text);
+        assertEquals("词5", ranked.get(1).text);
         //noinspection ResultOfMethodCallIgnored
         promotionFile.delete();
         //noinspection ResultOfMethodCallIgnored
