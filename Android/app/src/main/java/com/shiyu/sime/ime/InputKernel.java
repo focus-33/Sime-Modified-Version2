@@ -396,7 +396,7 @@ public class InputKernel {
             // findByPinyin(compact) is exact and cannot find "ji'chi" while only "ji" is fixed.
             String originalCode = LearnedSentenceStore.originalInputCode(state);
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.entries()) {
-                if (!learnedLayoutId().equals(e.layout) || e.uses < 2
+                if (!learnedLayoutId().equals(e.layout) || e.uses < 1
                         || !originalCode.equals(e.code) || e.text == null
                         || e.text.isEmpty() || e.pinyin == null
                         || (tuning != null && tuning.isBlocked(e.text))) continue;
@@ -549,7 +549,7 @@ public class InputKernel {
 
     /**
      * [PD-V30] Words of two or more characters (personal dictionary first, then words the user
-     * confirmed at least twice) whose key code equals the END of the typed digits. Each is joined
+     * confirmed at least once) whose key code equals the END of the typed digits. Each is joined
      * to the engine's best sentence for the digits in front of it. At most one such candidate is
      * returned, so a trained word like 豆萁 can finish "煮豆燃豆" instead of the engine's "丝".
      */
@@ -572,7 +572,7 @@ public class InputKernel {
         }
         if (!privateField && learnedSentenceStore != null) {
             for (LearnedSentenceStore.Entry e : learnedSentenceStore.findSuffixes(
-                    learnedLayoutId(), digits, 2, 3)) {
+                    learnedLayoutId(), digits, 1, 3)) {
                 if (e.text == null || e.text.codePointCount(0, e.text.length()) < 2) continue;
                 words.add(new Word(e.text, e.pinyin == null ? "" : e.pinyin, e.code, false));
             }
@@ -2138,11 +2138,11 @@ public class InputKernel {
                 if (memoryKeys.add(key)) learnedCandidates.add(learned);
                 if (entry.topPriority) topLearnedSentences.add(learned);
             }
-            // [PD-V12] Words/phrases the user has confirmed at least twice are offered again at
+            // [PD-V12] Words/phrases the user has confirmed once are offered again at
             // the start of longer input (e.g. 屐齿 trained on "54244" inside a long sentence).
             // Only entries whose reading agrees with syllables already fixed are used.
             for (LearnedSentenceStore.Entry entry : learnedSentenceStore.findPrefixes(
-                    layoutId, typedCode.toLowerCase(), 2, 3)) {
+                    layoutId, typedCode.toLowerCase(), 1, 3)) {
                 if (tuning != null && tuning.isBlocked(entry.text)) continue;
                 // [PD-V30] a single remembered character (e.g. a trained "字") must not jump in
                 // behind the best sentence of every input that merely starts with its keys
