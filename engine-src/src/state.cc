@@ -95,22 +95,32 @@ void NetStates::Insert(const State& state) {
     }
 #endif
 
+    bool state_count_increased = false;
     if (it == pos_map_.end()) {
         auto [emp_it, ok] = pos_map_.emplace(state.pos, TopStates(max_top_));
         (void)ok;
         emp_it->second.pos = state.pos;
+        const std::size_t bucket_size_before = emp_it->second.Size();
         inserted = emp_it->second.Push(state);
+        state_count_increased =
+            inserted && emp_it->second.Size() > bucket_size_before;
         PushScoreHeap(state.score, &emp_it->second);
     } else {
         TopStates& bucket = it->second;
+        const std::size_t bucket_size_before = bucket.Size();
         inserted = bucket.Push(state);
+        state_count_increased =
+            inserted && bucket.Size() > bucket_size_before;
         if (bucket.heap_idx < top_score_.size() &&
             top_score_[bucket.heap_idx].second == &bucket) {
             AdjustDown(bucket.heap_idx);
         }
     }
 
-    if (inserted) {
+    // A full bucket may replace its worst item without changing its size.
+    // Count only real growth; otherwise global pruning overestimates the
+    // number of retained states and discards valid beam paths prematurely.
+    if (state_count_increased) {
         ++state_size_;
     }
 
