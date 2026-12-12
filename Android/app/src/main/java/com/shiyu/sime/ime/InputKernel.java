@@ -438,6 +438,7 @@ public class InputKernel {
         }
         List<DecodeResult> words = new ArrayList<>();
         List<DecodeResult> chars = new ArrayList<>();
+        Map<String, Float> nativeCharacterScores = new java.util.HashMap<>();
         for (DecodeResult r : decoder.decodeNumSentence(joined, "", 0)) {
             if (r == null || r.text == null || r.text.isEmpty()) continue;
             if (tuning != null && tuning.isBlocked(r.text)) continue;
@@ -454,6 +455,10 @@ public class InputKernel {
             if (count == 1 && r.consumed == run[0].length()
                     && isNativeDictionaryToken(r)
                     && matchesManualReading(new String[] {run[0]}, decodedSyllables)) {
+                Float previousScore = nativeCharacterScores.get(r.text);
+                if (previousScore == null || r.score > previousScore) {
+                    nativeCharacterScores.put(r.text, r.score);
+                }
                 if (seenTexts.add(r.text)) {
                     chars.add(new DecodeResult(r.text, r.units, consumedFirst, r.tokenIds,
                             r.score, r.fuzzyMatchCount, r.fuzzyPenalty, r.containsPersonalWord));
@@ -524,22 +529,6 @@ public class InputKernel {
         ordered.addAll(wholeSentences);
         ordered.addAll(words);
         singleCharacters.addAll(chars);
-        final Map<String, Float> nativeCharacterScores = new java.util.HashMap<>();
-        for (DecodeResult candidate : chars) {
-            nativeCharacterScores.put(candidate.text, candidate.score);
-        }
-        // Native results may have been de-duplicated against a memory candidate;
-        // recover their score from the original decode result list.
-        for (DecodeResult candidate : decoder.decodeNumSentence(joined, "", 0)) {
-            if (candidate == null || candidate.text == null
-                    || candidate.text.codePointCount(0, candidate.text.length()) != 1
-                    || candidate.consumed != run[0].length()
-                    || !isNativeDictionaryToken(candidate)) continue;
-            Float previous = nativeCharacterScores.get(candidate.text);
-            if (previous == null || candidate.score > previous) {
-                nativeCharacterScores.put(candidate.text, candidate.score);
-            }
-        }
         Collections.sort(singleCharacters, (left, right) -> {
             float leftScore = nativeCharacterScores.containsKey(left.text)
                     ? nativeCharacterScores.get(left.text) : Float.NEGATIVE_INFINITY;
