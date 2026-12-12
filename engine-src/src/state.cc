@@ -130,8 +130,17 @@ void NetStates::Insert(const State& state) {
             top_score_[bucket.heap_idx].second == &bucket) {
             // The bucket's worst score may change after an insertion or
             // replacement. Refresh the cached key before restoring the heap.
-            top_score_[bucket.heap_idx].first = bucket.Top().score;
-            AdjustDown(bucket.heap_idx);
+            const std::size_t heap_index = bucket.heap_idx;
+            const float_t old_worst_score = top_score_[heap_index].first;
+            const float_t new_worst_score = bucket.Top().score;
+            top_score_[heap_index].first = new_worst_score;
+            // top_score_ is a max-heap: a worse (larger) bucket score
+            // must move upward; a better (smaller) score must move down.
+            if (new_worst_score > old_worst_score) {
+                AdjustUp(heap_index);
+            } else if (new_worst_score < old_worst_score) {
+                AdjustDown(heap_index);
+            }
         }
     }
 
